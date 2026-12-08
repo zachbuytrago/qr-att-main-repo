@@ -44,7 +44,11 @@ export function useAuth(): AuthState {
 
 export type SignUpProfile = {
   full_name: string;
+  /** 'teacher' accounts start as pending until an admin approves them. */
   role: 'student' | 'teacher';
+  /** Students only: program code (e.g. 'BSIT') and BSED major. */
+  program?: string | null;
+  major?: string | null;
 };
 
 export async function signUp(
@@ -52,11 +56,20 @@ export async function signUp(
   password: string,
   profile?: SignUpProfile
 ) {
+  // Sent as user metadata. The handle_new_user() trigger validates it:
+  // only 'student'/'teacher' are accepted, and unknown programs are ignored.
   const { data, error } = await supabase.auth.signUp({
     email,
     password,
     options: {
-      data: profile ? { full_name: profile.full_name, role: profile.role } : undefined,
+      data: profile
+        ? {
+            full_name: profile.full_name,
+            role: profile.role,
+            program: profile.role === 'student' ? profile.program ?? null : null,
+            major: profile.role === 'student' ? profile.major ?? null : null,
+          }
+        : undefined,
       emailRedirectTo: Linking.createURL('login'),
     },
   });
