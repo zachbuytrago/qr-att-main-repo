@@ -37,5 +37,10 @@ export function programLabel(
   return major ? `${program} – ${major}` : program;
 }
 
+/** Who an event is for, e.g. "All programs" or "BSIT, BSHM". */
+export function targetLabel(targets: readonly string[] | null | undefined): string {
+  return targets && targets.length > 0 ? targets.join(', ') : 'All programs';
+}
+
 export const PROGRAM_OPTIONS = PROGRAMS.map((p) => ({ value: p.code, label: p.code }));
 export const MAJOR_OPTIONS = BSED_MAJORS.map((m) => ({ value: m, label: m }));
