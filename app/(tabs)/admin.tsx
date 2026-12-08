@@ -13,6 +13,7 @@ import {
   getAllUsers,
   getStats,
   setAttendanceStatus,
+  setUserApproval,
   setUserRole,
   type AdminAttendance,
   type AdminEvent,
@@ -22,8 +23,9 @@ import {
 import { getEventState, type EventState } from '@/lib/events';
 import { useRealtimeRefresh } from '@/lib/realtime';
 import { useRole } from '@/lib/role';
-import type { Role } from '@/lib/profiles';
+import type { ApprovalStatus, Role } from '@/lib/profiles';
 import { formatDateTime12 } from '@/lib/format';
+import { programLabel } from '@/lib/programs';
 
 const ROLES: Role[] = ['student', 'teacher', 'admin'];
 
@@ -164,6 +166,20 @@ export default function AdminScreen() {
       return;
     }
     setUsers((prev) => prev.map((u) => (u.id === userId ? { ...u, role: newRole } : u)));
+  };
+
+  const handleSetApproval = async (userId: string, status: ApprovalStatus) => {
+    setSavingUserId(userId);
+    const { error } = await setUserApproval(userId, status);
+    setSavingUserId(null);
+
+    if (error) {
+      Alert.alert('Error', error);
+      return;
+    }
+    setUsers((prev) =>
+      prev.map((u) => (u.id === userId ? { ...u, approval_status: status } : u))
+    );
   };
 
   const handleDeleteEvent = (event: AdminEvent) => {
@@ -422,8 +438,16 @@ export default function AdminScreen() {
                       </Text>
                       <Text style={styles.rowMeta} numberOfLines={1}>
                         {u.email}
+                        {u.program ? ` · ${programLabel(u.program, u.major)}` : ''}
                       </Text>
                     </View>
+                    {u.approval_status !== 'approved' && (
+                      <View style={[styles.rolePill, styles.pendingPill]}>
+                        <Text style={[styles.rolePillText, styles.pendingPillText]}>
+                          {u.approval_status}
+                        </Text>
+                      </View>
+                    )}
                     <View style={[styles.rolePill, u.role === 'admin' && styles.rolePillAdmin]}>
                       <Text
                         style={[styles.rolePillText, u.role === 'admin' && styles.rolePillTextAdmin]}
@@ -438,6 +462,29 @@ export default function AdminScreen() {
                       style={styles.chevron}
                     />
                   </Pressable>
+
+                  {open && u.role === 'teacher' && u.approval_status !== 'approved' && (
+                    <View style={styles.roleRow}>
+                      <Pressable
+                        style={[styles.roleChip, styles.roleChipActive]}
+                        onPress={() => handleSetApproval(u.id, 'approved')}
+                        disabled={savingUserId === u.id}
+                      >
+                        <Text style={[styles.roleChipText, styles.roleChipTextActive]}>
+                          {savingUserId === u.id ? '...' : 'Approve teacher'}
+                        </Text>
+                      </Pressable>
+                      {u.approval_status === 'pending' && (
+                        <Pressable
+                          style={styles.roleChip}
+                          onPress={() => handleSetApproval(u.id, 'rejected')}
+                          disabled={savingUserId === u.id}
+                        >
+                          <Text style={[styles.roleChipText, { color: COLORS.danger }]}>Reject</Text>
+                        </Pressable>
+                      )}
+                    </View>
+                  )}
 
                   {open && (
                     <View style={styles.roleRow}>
@@ -658,6 +705,8 @@ const styles = StyleSheet.create({
     textTransform: 'capitalize',
   },
   rolePillTextAdmin: { color: COLORS.textOnPrimary },
+  pendingPill: { backgroundColor: COLORS.warning + '33', marginRight: 6 },
+  pendingPillText: { color: COLORS.textPrimary },
   roleRow: { flexDirection: 'row', gap: 8, paddingHorizontal: 12, paddingBottom: 12 },
   roleChip: {
     flex: 1,

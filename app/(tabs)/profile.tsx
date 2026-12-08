@@ -4,10 +4,18 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { useFocusEffect } from 'expo-router';
 
 import AppButton from '@/components/AppButton';
+import ChipPicker from '@/components/ChipPicker';
 import { COLORS } from '@/constants/colors';
 import KeyboardAvoid from '@/components/KeyboardAvoid';
 import { useAuth, signOut } from '@/lib/auth';
 import { getProfile, updateProfile, type Profile } from '@/lib/profiles';
+import {
+  MAJOR_OPTIONS,
+  needsMajor,
+  programLabel,
+  programName,
+  PROGRAM_OPTIONS,
+} from '@/lib/programs';
 
 export default function ProfileScreen() {
   const { user } = useAuth();
@@ -22,8 +30,14 @@ export default function ProfileScreen() {
   const [editingDetails, setEditingDetails] = useState(false);
   const [draftNumber, setDraftNumber] = useState('');
   const [draftSection, setDraftSection] = useState('');
-  const [draftProgram, setDraftProgram] = useState('');
+  const [draftProgram, setDraftProgram] = useState<string | null>(null);
+  const [draftMajor, setDraftMajor] = useState<string | null>(null);
   const [savingDetails, setSavingDetails] = useState(false);
+
+  // Once saved, program and major are locked (the database only lets an
+  // admin change them), so a student can't switch programs to join an event.
+  const programLocked = !!profile?.program;
+  const majorLocked = !!profile?.major;
 
   const loadProfile = useCallback(async () => {
     if (!user) return;
@@ -61,7 +75,8 @@ export default function ProfileScreen() {
   const startEditingDetails = () => {
     setDraftNumber(profile?.student_number ?? '');
     setDraftSection(profile?.section ?? '');
-    setDraftProgram(profile?.program ?? '');
+    setDraftProgram(profile?.program ?? null);
+    setDraftMajor(profile?.major ?? null);
     setEditingDetails(true);
   };
 
@@ -69,22 +84,32 @@ export default function ProfileScreen() {
     if (!user) return;
     const number = draftNumber.trim();
     const section = draftSection.trim();
-    const program = draftProgram.trim();
 
     if (number && !/^[A-Za-z0-9-]{1,30}$/.test(number)) {
       Alert.alert('Invalid student number', 'Use only letters, numbers and dashes (max 30 characters).');
       return;
     }
-    if (section.length > 50 || program.length > 50) {
-      Alert.alert('Too long', 'Section and program can be at most 50 characters.');
+    if (section.length > 50) {
+      Alert.alert('Too long', 'Section can be at most 50 characters.');
+      return;
+    }
+    if (draftProgram && needsMajor(draftProgram) && !draftMajor) {
+      Alert.alert('Major required', 'Please choose your major.');
       return;
     }
 
-    const updates = {
+    // Locked fields are left out so the update never tries to change them.
+    const updates: {
+      student_number: string | null;
+      section: string | null;
+      program?: string | null;
+      major?: string | null;
+    } = {
       student_number: number || null,
       section: section || null,
-      program: program || null,
     };
+    if (!programLocked) updates.program = draftProgram;
+    if (!majorLocked) updates.major = needsMajor(draftProgram) ? draftMajor : null;
 
     setSavingDetails(true);
     const { error } = await updateProfile(user.id, updates);
@@ -132,8 +157,14 @@ export default function ProfileScreen() {
   const detailRows = [
     { icon: 'card-outline', label: 'Student Number', value: profile?.student_number },
     { icon: 'people-outline', label: 'Section', value: profile?.section },
-    { icon: 'school-outline', label: 'Program', value: profile?.program },
+    {
+      icon: 'school-outline',
+      label: 'Program',
+      value: programLabel(profile?.program, profile?.major),
+    },
   ] as const;
+
+  const needsProgram = profile?.role === 'student' && !profile.program;
 
   return (
     <KeyboardAvoid>
@@ -160,6 +191,22 @@ export default function ProfileScreen() {
               <Text style={[styles.roleBadgeText, roleTextStyle]}>{roleLabel}</Text>
             </View>
           </View>
+
+          {/* ------------------- Complete your profile ------------------- */}
+          {needsProgram && !editingDetails && (
+            <View style={styles.banner}>
+              <Ionicons name="alert-circle-outline" size={22} color={COLORS.primary} />
+              <View style={styles.bannerBody}>
+                <Text style={styles.bannerTitle}>Complete your profile</Text>
+                <Text style={styles.bannerText}>
+                  Choose your program so you can attend events for your course.
+                </Text>
+              </View>
+              <Pressable style={styles.bannerButton} onPress={startEditingDetails}>
+                <Text style={styles.bannerButtonText}>Choose</Text>
+              </Pressable>
+            </View>
+          )}
 
           {/* ------------------------- Account ------------------------- */}
           <View style={styles.card}>
@@ -259,14 +306,45 @@ export default function ProfileScreen() {
                   />
 
                   <Text style={styles.fieldLabel}>Program</Text>
-                  <TextInput
-                    style={styles.input}
-                    value={draftProgram}
-                    onChangeText={setDraftProgram}
-                    placeholder="e.g. BS Information Technology"
-                    placeholderTextColor={COLORS.textSecondary}
-                    editable={!savingDetails}
-                  />
+                  {programLocked ? (
+                    <Text style={styles.lockedText}>
+                      {programName(profile?.program)} ({profile?.program}). Only an
+                      administrator can change your program.
+                    </Text>
+                  ) : (
+                    <>
+                      <ChipPicker
+                        options={PROGRAM_OPTIONS}
+                        value={draftProgram}
+                        onChange={(p) => {
+                          setDraftProgram(p);
+                          if (!needsMajor(p)) setDraftMajor(null);
+                        }}
+                        disabled={savingDetails}
+                      />
+                      <Text style={styles.lockedText}>
+                        {draftProgram
+                          ? `${programName(draftProgram)}. You can't change this yourself after saving.`
+                          : "Pick carefully: you can't change this yourself after saving."}
+                      </Text>
+                    </>
+                  )}
+
+                  {needsMajor(draftProgram) && (
+                    <>
+                      <Text style={styles.fieldLabel}>Major</Text>
+                      {majorLocked ? (
+                        <Text style={styles.lockedText}>{profile?.major}</Text>
+                      ) : (
+                        <ChipPicker
+                          options={MAJOR_OPTIONS}
+                          value={draftMajor}
+                          onChange={setDraftMajor}
+                          disabled={savingDetails}
+                        />
+                      )}
+                    </>
+                  )}
 
                   <View style={styles.actionRow}>
                     <Pressable
@@ -413,7 +491,36 @@ const styles = StyleSheet.create({
     marginBottom: 6,
   },
 
+  // Complete-profile banner
+  banner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: COLORS.primary + '14',
+    borderColor: COLORS.primary,
+    borderWidth: 1,
+    borderRadius: 16,
+    padding: 14,
+    marginBottom: 16,
+  },
+  bannerBody: { flex: 1 },
+  bannerTitle: { fontSize: 15, fontWeight: '700', color: COLORS.textPrimary },
+  bannerText: { fontSize: 13, lineHeight: 18, color: COLORS.textSecondary, marginTop: 2 },
+  bannerButton: {
+    backgroundColor: COLORS.primary,
+    borderRadius: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+  },
+  bannerButtonText: { color: COLORS.textOnPrimary, fontWeight: '700', fontSize: 14 },
+
   // Editing
+  lockedText: {
+    fontSize: 13,
+    lineHeight: 18,
+    color: COLORS.textSecondary,
+    marginTop: 8,
+  },
   fieldLabel: {
     fontSize: 12,
     fontWeight: '600',
