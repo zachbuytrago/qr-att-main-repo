@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import {
+  Pressable,
   StyleSheet,
   Text,
   TextInput,
@@ -14,16 +15,23 @@ import { Link, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import AppButton from '@/components/AppButton';
+import ChipPicker from '@/components/ChipPicker';
 import Header from '@/components/Header';
 import PasswordInput from '@/components/PasswordInput';
 import PasswordRequirements from '@/components/PasswordRequirements';
 import { COLORS } from '@/constants/colors';
 import { signUp } from '@/lib/auth';
+import { MAJOR_OPTIONS, needsMajor, programName, PROGRAM_OPTIONS } from '@/lib/programs';
 import { PASSWORD_MAX_LENGTH, validateEmail, validatePassword } from '@/lib/validation';
+
+type SignUpRole = 'student' | 'teacher';
 
 export default function RegisterScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
+  const [role, setRole] = useState<SignUpRole>('student');
+  const [program, setProgram] = useState<string | null>(null);
+  const [major, setMajor] = useState<string | null>(null);
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -57,14 +65,26 @@ export default function RegisterScreen() {
       return;
     }
 
+    if (role === 'student') {
+      if (!program) {
+        setError('Please choose your program.');
+        return;
+      }
+      if (needsMajor(program) && !major) {
+        setError('Please choose your major.');
+        return;
+      }
+    }
+
     setLoading(true);
 
     try {
-      const { data, error: authError } = await signUp(
-        email.trim(),
-        password,
-        { full_name: fullName.trim(), role: 'student' }
-      );
+      const { data, error: authError } = await signUp(email.trim(), password, {
+        full_name: fullName.trim(),
+        role,
+        program: role === 'student' ? program : null,
+        major: role === 'student' && needsMajor(program) ? major : null,
+      });
 
       if (authError) {
         setError(authError.message);
@@ -123,10 +143,60 @@ export default function RegisterScreen() {
                   editable={!loading}
                 />
 
-                <Text style={styles.hint}>
-                  New accounts are student accounts. Teacher and admin access is
-                  given by an administrator.
-                </Text>
+                <Text style={styles.label}>I am a</Text>
+                <View style={styles.roleRow}>
+                  {(['student', 'teacher'] as const).map((r) => (
+                    <Pressable
+                      key={r}
+                      style={[styles.roleChip, role === r && styles.roleChipActive]}
+                      onPress={() => setRole(r)}
+                      disabled={loading}
+                      accessibilityRole="radio"
+                      accessibilityState={{ selected: role === r }}
+                    >
+                      <Text style={[styles.roleChipText, role === r && styles.roleChipTextActive]}>
+                        {r === 'student' ? 'Student' : 'Teacher'}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
+
+                {role === 'student' ? (
+                  <>
+                    <Text style={styles.label}>Program</Text>
+                    <ChipPicker
+                      options={PROGRAM_OPTIONS}
+                      value={program}
+                      onChange={(p) => {
+                        setProgram(p);
+                        if (!needsMajor(p)) setMajor(null);
+                      }}
+                      disabled={loading}
+                    />
+                    {program && <Text style={styles.hint}>{programName(program)}</Text>}
+
+                    {needsMajor(program) && (
+                      <>
+                        <Text style={styles.label}>Major</Text>
+                        <ChipPicker
+                          options={MAJOR_OPTIONS}
+                          value={major}
+                          onChange={setMajor}
+                          disabled={loading}
+                        />
+                      </>
+                    )}
+                    <Text style={styles.hint}>
+                      Your program decides which events you can attend. Only an
+                      administrator can change it later.
+                    </Text>
+                  </>
+                ) : (
+                  <Text style={styles.hint}>
+                    Teacher accounts need an administrator&apos;s approval before you can
+                    create events.
+                  </Text>
+                )}
 
                 <Text style={styles.label}>Email</Text>
                 <TextInput
