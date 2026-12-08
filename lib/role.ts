@@ -3,7 +3,7 @@ import { AppState } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 
 import { useAuth } from './auth';
-import { getProfile, type Role } from './profiles';
+import { getProfile, type ApprovalStatus, type Role } from './profiles';
 
 export type TabName = 'index' | 'events' | 'scan' | 'history' | 'teacher' | 'admin' | 'profile';
 
@@ -20,9 +20,15 @@ export function canAccessTab(role: Role | null, tab: TabName): boolean {
   return TAB_ACCESS[role].includes(tab);
 }
 
-export function useRole(): { role: Role | null; loading: boolean } {
+export function useRole(): {
+  role: Role | null;
+  /** 'pending' for a teacher an admin has not approved yet. */
+  approval: ApprovalStatus | null;
+  loading: boolean;
+} {
   const { user } = useAuth();
   const [role, setRole] = useState<Role | null>(null);
+  const [approval, setApproval] = useState<ApprovalStatus | null>(null);
   const [loading, setLoading] = useState(true);
 
   useFocusEffect(
@@ -31,6 +37,7 @@ export function useRole(): { role: Role | null; loading: boolean } {
 
       if (!user) {
         setRole(null);
+        setApproval(null);
         setLoading(false);
         return () => {
           active = false;
@@ -41,6 +48,7 @@ export function useRole(): { role: Role | null; loading: boolean } {
       getProfile(user.id).then((profile) => {
         if (!active) return;
         setRole(profile?.role ?? 'student');
+        setApproval(profile?.approval_status ?? 'approved');
         setLoading(false);
       });
 
@@ -50,7 +58,7 @@ export function useRole(): { role: Role | null; loading: boolean } {
     }, [user])
   );
 
-  return { role, loading };
+  return { role, approval, loading };
 }
 
 export function useNavRole(): { role: Role | null; loading: boolean } {

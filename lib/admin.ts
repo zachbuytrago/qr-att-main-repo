@@ -1,11 +1,14 @@
 import { supabase } from './supabase';
-import type { Role } from './profiles';
+import type { ApprovalStatus, Role } from './profiles';
 
 export type AdminUser = {
   id: string;
   email: string;
   full_name: string | null;
   role: Role;
+  approval_status: ApprovalStatus;
+  program: string | null;
+  major: string | null;
 };
 
 export type AdminEvent = {
@@ -28,11 +31,24 @@ export type AdminStats = {
 export async function getAllUsers(): Promise<AdminUser[]> {
   const { data, error } = await supabase
     .from('profiles')
-    .select('id, email, full_name, role')
+    .select('id, email, full_name, role, approval_status, program, major')
     .order('email', { ascending: true });
 
   if (error) throw new Error(error.message);
   return (data ?? []) as AdminUser[];
+}
+
+/** Approve or reject a teacher who signed up (admins only; enforced by the DB trigger). */
+export async function setUserApproval(
+  userId: string,
+  status: ApprovalStatus
+): Promise<{ error: string | null }> {
+  const { error } = await supabase
+    .from('profiles')
+    .update({ approval_status: status })
+    .eq('id', userId);
+
+  return { error: error?.message ?? null };
 }
 
 export async function setUserRole(
