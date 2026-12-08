@@ -19,6 +19,7 @@ import QRCode from 'react-native-qrcode-svg';
 
 import AppButton from '@/components/AppButton';
 import { COLORS } from '@/constants/colors';
+import { MultiChipPicker } from '@/components/ChipPicker';
 import FullscreenQRModal from '@/components/FullscreenQRModal';
 import KeyboardAvoid from '@/components/KeyboardAvoid';
 import { getAllUsers } from '@/lib/admin';
@@ -36,6 +37,7 @@ import {
   type EventState,
 } from '@/lib/events';
 import { formatDateOnly, formatDateTime12, formatTime12 } from '@/lib/format';
+import { PROGRAM_OPTIONS, targetLabel } from '@/lib/programs';
 import { useRealtimeRefresh } from '@/lib/realtime';
 import { useRole } from '@/lib/role';
 import { type RotatingQRSource, useRotatingQR } from '@/lib/useRotatingQR';
@@ -89,6 +91,8 @@ export default function TeacherScreen() {
   const [venue, setVenue] = useState('');
   const [graceMinutes, setGraceMinutes] = useState('15');
   const [description, setDescription] = useState('');
+  // Empty = all programs can attend.
+  const [targetPrograms, setTargetPrograms] = useState<string[]>([]);
   const [startDate, setStartDate] = useState(() => new Date());
   const [endDate, setEndDate] = useState(
     () => new Date(Date.now() + 60 * 60 * 1000)
@@ -241,6 +245,7 @@ export default function TeacherScreen() {
     setVenue('');
     setGraceMinutes('15');
     setDescription('');
+    setTargetPrograms([]);
     setStartDate(new Date());
     setEndDate(new Date(Date.now() + 60 * 60 * 1000));
     setFormSource(null);
@@ -256,6 +261,7 @@ export default function TeacherScreen() {
     setVenue(event.venue ?? '');
     setGraceMinutes(String(event.grace_minutes ?? 15));
     setDescription(event.description ?? '');
+    setTargetPrograms(event.target_programs ?? []);
     setStartDate(event.start_time ? new Date(event.start_time) : new Date());
     setEndDate(
       event.end_time ? new Date(event.end_time) : new Date(Date.now() + 60 * 60 * 1000)
@@ -342,6 +348,7 @@ export default function TeacherScreen() {
         venue: event.venue,
         description: event.description,
         graceMinutes: grace,
+        targetPrograms,
       }).then(({ error }) => {
         if (error) {
           setMessage(`Could not update the event: ${error}`);
@@ -354,7 +361,7 @@ export default function TeacherScreen() {
       return;
     }
 
-    createEvent({ ...event, graceMinutes: grace }).then(({ error }) => {
+    createEvent({ ...event, graceMinutes: grace, targetPrograms }).then(({ error }) => {
       if (error) {
         setMessage(`Could not save the event: ${error}`);
         return;
@@ -410,6 +417,7 @@ export default function TeacherScreen() {
               <View style={styles.eventCardInfo}>
                 <Text style={styles.eventCardTitle}>{event.title}</Text>
                 <Text style={styles.eventMeta}>{event.event_code}</Text>
+                <Text style={styles.eventMeta}>For: {targetLabel(event.target_programs)}</Text>
                 {from === 'all' && (
                   <Text style={styles.eventMeta}>
                     By {event.created_by === user?.id ? 'you' : creatorName(event.created_by)}
@@ -605,6 +613,19 @@ export default function TeacherScreen() {
       />
       <Text style={styles.hint}>
         Students who scan more than this many minutes after the start time are marked Late.
+      </Text>
+
+      <Text style={styles.label}>Who Can Attend</Text>
+      <MultiChipPicker
+        options={PROGRAM_OPTIONS}
+        values={targetPrograms}
+        onChange={setTargetPrograms}
+        allLabel="All programs"
+      />
+      <Text style={styles.hint}>
+        {targetPrograms.length === 0
+          ? 'Every student can scan this event.'
+          : `Only ${targetLabel(targetPrograms)} students can scan. Others see "This event is only for ${targetLabel(targetPrograms)} students."`}
       </Text>
 
       <Text style={styles.label}>Venue</Text>
