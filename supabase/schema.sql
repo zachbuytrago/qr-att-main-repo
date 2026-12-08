@@ -14,6 +14,15 @@
 -- ------------------------------------------------------------
 -- 1. TABLES
 -- ------------------------------------------------------------
+
+-- Academic programs (lookup). Referenced by profiles.program and
+-- events.target_programs.
+create table if not exists public.programs (
+  code text primary key,
+  name text not null,
+  has_majors boolean not null default false
+);
+
 create table if not exists public.profiles (
   id uuid primary key references auth.users (id) on delete cascade,
   email text not null,
@@ -47,6 +56,7 @@ create table if not exists public.event_secrets (
     default replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', '')
 );
 
+alter table public.programs       enable row level security;
 alter table public.profiles       enable row level security;
 alter table public.events         enable row level security;
 alter table public.attendance     enable row level security;
@@ -68,6 +78,45 @@ alter table public.profiles
   add column if not exists student_number text,
   add column if not exists section text,
   add column if not exists program text;
+
+-- hackathon-v2: majors (BSED), teacher approval, event targeting
+alter table public.profiles
+  add column if not exists major text,
+  add column if not exists approval_status text not null default 'approved';
+
+alter table public.events
+  add column if not exists target_programs text[] not null default '{}';
+
+insert into public.programs (code, name, has_majors) values
+  ('BSIT',     'BS Information Technology',          false),
+  ('BSHM',     'BS Hospitality Management',          false),
+  ('BSEntrep', 'BS Entrepreneurship',                false),
+  ('BPED',     'Bachelor of Physical Education',     false),
+  ('BEED',     'Bachelor of Elementary Education',   false),
+  ('BSED',     'Bachelor of Secondary Education',    true)
+on conflict (code) do update
+  set name = excluded.name, has_majors = excluded.has_majors;
+
+-- Clean old free-text program values so the foreign key can be added:
+-- match codes ignoring case/spaces, clear anything else (those users get
+-- the "complete your profile" step in the app).
+update public.profiles p
+   set program = pr.code
+  from public.programs pr
+ where p.program is not null
+   and p.program <> pr.code
+   and lower(btrim(p.program)) = lower(pr.code);
+
+update public.profiles
+   set program = null
+ where program is not null
+   and program not in (select code from public.programs);
+
+update public.profiles
+   set major = null
+ where major is not null
+   and (program is distinct from 'BSED'
+        or major not in ('English', 'Mathematics', 'Science'));
 
 -- ------------------------------------------------------------
 -- 3. CONSTRAINTS
@@ -96,6 +145,22 @@ alter table public.attendance drop constraint if exists attendance_status_check;
 alter table public.attendance add constraint attendance_status_check
   check (status in ('present', 'late'));
 
+alter table public.profiles drop constraint if exists profiles_program_fkey;
+alter table public.profiles add constraint profiles_program_fkey
+  foreign key (program) references public.programs (code) on update cascade;
+
+-- Major only for BSED, and only one of the three BSED majors.
+-- (BSED students must pick one: enforced at sign-up and in the app.)
+alter table public.profiles drop constraint if exists profiles_major_check;
+alter table public.profiles add constraint profiles_major_check
+  check (major is null
+         or (program = 'BSED' and major in ('English', 'Mathematics', 'Science')));
+
+alter table public.profiles drop constraint if exists profiles_approval_status_check;
+alter table public.profiles add constraint profiles_approval_status_check
+  check (approval_status in ('pending', 'approved', 'rejected'));
+
+create index if not exists profiles_program_idx on public.profiles (program);
 create index if not exists attendance_event_id_idx on public.attendance (event_id);
 create index if not exists events_created_by_idx   on public.events (created_by);
 
@@ -116,11 +181,17 @@ as $$
   select coalesce(public.my_role() = 'admin', false);
 $$;
 
+-- Staff = teacher or admin whose account is approved.
+-- A newly registered teacher stays 'pending' (no staff powers) until an
+-- admin approves them.
 create or replace function public.is_staff()
 returns boolean
 language sql security definer set search_path = public stable
 as $$
-  select coalesce(public.my_role() in ('teacher', 'admin'), false);
+  select coalesce(
+    (select role in ('teacher', 'admin') and approval_status = 'approved'
+       from public.profiles where id = auth.uid()),
+    false);
 $$;
 
 -- ------------------------------------------------------------
@@ -131,13 +202,33 @@ create or replace function public.handle_new_user()
 returns trigger
 language plpgsql security definer set search_path = public
 as $$
+declare
+  v_meta    jsonb := coalesce(new.raw_user_meta_data, '{}'::jsonb);
+  -- Only 'student' or 'teacher' can come from sign-up. 'admin' (or anything
+  -- else) is ignored: admins are set by hand in Supabase.
+  v_role    text  := case when v_meta->>'role' = 'teacher' then 'teacher' else 'student' end;
+  v_program text;
+  v_major   text;
 begin
-  insert into public.profiles (id, email, full_name, role)
+  if v_role = 'student' then
+    select code into v_program
+      from public.programs
+     where lower(code) = lower(btrim(v_meta->>'program'));
+
+    if v_program = 'BSED' and v_meta->>'major' in ('English', 'Mathematics', 'Science') then
+      v_major := v_meta->>'major';
+    end if;
+  end if;
+
+  insert into public.profiles (id, email, full_name, role, program, major, approval_status)
   values (
     new.id,
     new.email,
-    left(btrim(new.raw_user_meta_data->>'full_name'), 100),
-    'student'
+    left(btrim(v_meta->>'full_name'), 100),
+    v_role,
+    v_program,
+    v_major,
+    case when v_role = 'teacher' then 'pending' else 'approved' end
   );
   return new;
 end;
@@ -163,6 +254,21 @@ begin
         raise exception 'You cannot remove the last administrator.' using errcode = '42501';
       end if;
     end if;
+
+    if not public.is_admin() then
+      if new.approval_status is distinct from old.approval_status then
+        raise exception 'Only administrators can approve accounts.' using errcode = '42501';
+      end if;
+      -- Program/major can be filled in once (complete profile), but not
+      -- switched later, so a student cannot change program to get into an event.
+      if old.program is not null and new.program is distinct from old.program then
+        raise exception 'Your program can only be changed by an administrator.' using errcode = '42501';
+      end if;
+      if old.major is not null and new.major is distinct from old.major then
+        raise exception 'Your major can only be changed by an administrator.' using errcode = '42501';
+      end if;
+    end if;
+
     new.id := old.id;
     new.email := old.email;
   end if;
@@ -223,9 +329,43 @@ insert into public.event_secrets (event_id)
 select id from public.events
 on conflict (event_id) do nothing;
 
+-- events.target_programs: drop duplicates, reject unknown program codes.
+-- An empty array means "All programs".
+create or replace function public.validate_event_targets()
+returns trigger
+language plpgsql security definer set search_path = public
+as $$
+begin
+  new.target_programs := array(
+    select distinct t from unnest(coalesce(new.target_programs, '{}')) t order by t
+  );
+  if exists (
+    select 1 from unnest(new.target_programs) t
+    where t not in (select code from public.programs)
+  ) then
+    raise exception 'Unknown program in target programs.' using errcode = '23514';
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists validate_event_targets on public.events;
+create trigger validate_event_targets
+  before insert or update of target_programs on public.events
+  for each row execute procedure public.validate_event_targets();
+
 -- ------------------------------------------------------------
 -- 6. ROW LEVEL SECURITY POLICIES
 -- ------------------------------------------------------------
+
+-- ---- programs ------------------------------------------------
+-- Read-only lookup list. Anyone may read it (the sign-up screen needs it
+-- before the user has an account). No insert/update/delete policies:
+-- only the SQL editor (service role) changes programs.
+drop policy if exists "Programs are readable by everyone" on public.programs;
+create policy "Programs are readable by everyone"
+  on public.programs for select
+  using (true);
 
 -- ---- profiles ------------------------------------------------
 drop policy if exists "Profiles are viewable by owner" on public.profiles;
@@ -248,6 +388,22 @@ create policy "Teachers can view profiles of their attendees"
       join public.events e on e.id = a.event_id
       where a.student_id = profiles.id
         and e.created_by = auth.uid()
+    )
+  );
+
+-- Lets the live panel list who is still missing: an approved teacher can
+-- read the students their own events are meant for.
+drop policy if exists "Staff can view students targeted by their events" on public.profiles;
+create policy "Staff can view students targeted by their events"
+  on public.profiles for select
+  using (
+    profiles.role = 'student'
+    and public.is_staff()
+    and exists (
+      select 1 from public.events e
+      where e.created_by = auth.uid()
+        and (cardinality(e.target_programs) = 0
+             or profiles.program = any (e.target_programs))
     )
   );
 
@@ -331,32 +487,81 @@ create policy "Admins can delete attendance"
   using (public.is_admin());
 
 -- ---- event_secrets -------------------------------------------
+-- No policies at all: with RLS on, no app user can read a secret.
+-- Only the SECURITY DEFINER functions below (get_event_qr,
+-- record_attendance) use it, and only rotating tokens leave the database.
 drop policy if exists "Creators and admins can read event secrets" on public.event_secrets;
-create policy "Creators and admins can read event secrets"
-  on public.event_secrets for select
-  using (
-    public.is_admin()
-    or (
-      public.is_staff()
-      and exists (
-        select 1 from public.events e
-        where e.id = event_secrets.event_id and e.created_by = auth.uid()
-      )
-    )
-  );
 
 -- ------------------------------------------------------------
--- 7. record_attendance(): the ONLY way to record attendance
+-- 7. ROTATING QR + record_attendance(): the ONLY way to record attendance
+--
+-- The QR shown by the teacher holds a token, not the event secret:
+--   token = HMAC-SHA256(secret, window)   window = 15-second time slot
+-- A token is accepted for the current and the previous window (about
+-- 15-30 seconds), so a screenshot sent to a friend stops working quickly.
 -- ------------------------------------------------------------
+create extension if not exists pgcrypto with schema extensions;
+
+create or replace function public.qr_period()
+returns integer
+language sql immutable
+as $$ select 15 $$;
+
+create or replace function public.qr_window(p_at timestamptz default now())
+returns bigint
+language sql stable
+as $$ select floor(extract(epoch from p_at) / public.qr_period())::bigint $$;
+
+create or replace function public.qr_token(p_secret text, p_window bigint)
+returns text
+language sql immutable set search_path = public, extensions
+as $$
+  select left(encode(extensions.hmac(p_window::text, p_secret, 'sha256'), 'hex'), 32);
+$$;
+
+-- Teacher/admin: get the token to show right now.
+create or replace function public.get_event_qr(p_event_code text)
+returns jsonb
+language plpgsql security definer set search_path = public
+as $$
+declare
+  v_event  public.events%rowtype;
+  v_secret text;
+  v_win    bigint := public.qr_window();
+begin
+  select * into v_event from public.events where event_code = p_event_code;
+
+  if v_event.id is null
+     or not ((v_event.created_by = auth.uid() and public.is_staff()) or public.is_admin()) then
+    return jsonb_build_object('ok', false, 'code', 'forbidden',
+                              'message', 'You cannot show the QR code for this event.');
+  end if;
+
+  insert into public.event_secrets (event_id) values (v_event.id)
+  on conflict (event_id) do nothing;
+  select secret into v_secret from public.event_secrets where event_id = v_event.id;
+
+  return jsonb_build_object(
+    'ok',         true,
+    'event_code', v_event.event_code,
+    'token',      public.qr_token(v_secret, v_win),
+    'period',     public.qr_period(),
+    'expires_at', to_timestamp((v_win + 1) * public.qr_period())
+  );
+end;
+$$;
+
 create or replace function public.record_attendance(p_event_code text, p_token text)
 returns jsonb
 language plpgsql security definer set search_path = public
 as $$
 declare
-  v_uid    uuid := auth.uid();
-  v_event  public.events%rowtype;
-  v_secret text;
-  v_status text;
+  v_uid     uuid := auth.uid();
+  v_event   public.events%rowtype;
+  v_secret  text;
+  v_status  text;
+  v_program text;
+  v_win     bigint := public.qr_window();
 begin
   if v_uid is null then
     return jsonb_build_object('ok', false, 'code', 'unauthorized',
@@ -369,11 +574,28 @@ begin
   end if;
 
   select * into v_event from public.events where event_code = p_event_code;
-  if found then
+  if v_event.id is not null then
     select secret into v_secret from public.event_secrets where event_id = v_event.id;
   end if;
 
-  if not found or v_secret is null or p_token is null or p_token <> v_secret then
+  if v_secret is null or p_token is null then
+    return jsonb_build_object('ok', false, 'code', 'invalid_qr',
+                              'message', 'Invalid QR code.');
+  end if;
+
+  -- Rotating token check: current or previous 15-second window.
+  if p_token not in (public.qr_token(v_secret, v_win),
+                     public.qr_token(v_secret, v_win - 1)) then
+    -- A real code for this event, just too old (screenshot, shared photo,
+    -- or an old static QR from before rotating QR existed).
+    if p_token = v_secret or exists (
+      select 1 from generate_series(v_win - 40, v_win - 2) w
+      where public.qr_token(v_secret, w) = p_token
+    ) then
+      return jsonb_build_object('ok', false, 'code', 'expired',
+                                'message', 'This QR code has expired. Scan the code on the teacher''s screen again.',
+                                'title', v_event.title);
+    end if;
     return jsonb_build_object('ok', false, 'code', 'invalid_qr',
                               'message', 'Invalid QR code.');
   end if;
@@ -389,6 +611,23 @@ begin
   if v_event.end_time is not null and now() > v_event.end_time then
     return jsonb_build_object('ok', false, 'code', 'ended',
                               'message', 'Event has already ended.', 'title', v_event.title);
+  end if;
+
+  -- Course eligibility (only when the event targets specific programs).
+  if cardinality(v_event.target_programs) > 0 then
+    select program into v_program from public.profiles where id = v_uid;
+    if v_program is null then
+      return jsonb_build_object('ok', false, 'code', 'profile_incomplete',
+                                'message', 'Add your program in your profile first.',
+                                'title', v_event.title);
+    end if;
+    if not (v_program = any (v_event.target_programs)) then
+      return jsonb_build_object('ok', false, 'code', 'not_eligible',
+                                'message', 'This event is only for '
+                                           || array_to_string(v_event.target_programs, ', ')
+                                           || ' students.',
+                                'title', v_event.title);
+    end if;
   end if;
 
   begin
@@ -429,10 +668,66 @@ begin
 end;
 $$;
 
+-- Live counts for one event: Expected / Present / Late / Absent.
+-- Expected = students whose program is targeted (all students if the
+-- event is for all programs). Absent = expected students with no scan.
+create or replace function public.get_event_stats(p_event_id uuid)
+returns jsonb
+language plpgsql security definer set search_path = public stable
+as $$
+declare
+  v_event    public.events%rowtype;
+  v_expected integer;
+  v_present  integer;
+  v_late     integer;
+  v_absent   integer;
+begin
+  select * into v_event from public.events where id = p_event_id;
+
+  if v_event.id is null
+     or not ((v_event.created_by = auth.uid() and public.is_staff()) or public.is_admin()) then
+    return jsonb_build_object('ok', false, 'code', 'forbidden',
+                              'message', 'You cannot view this event.');
+  end if;
+
+  with expected as (
+    select p.id from public.profiles p
+    where p.role = 'student'
+      and (cardinality(v_event.target_programs) = 0
+           or p.program = any (v_event.target_programs))
+  )
+  select
+    (select count(*) from expected),
+    (select count(*) from expected e
+       where not exists (select 1 from public.attendance a
+                         where a.event_id = v_event.id and a.student_id = e.id))
+  into v_expected, v_absent;
+
+  select count(*) filter (where status = 'present'),
+         count(*) filter (where status = 'late')
+    into v_present, v_late
+    from public.attendance where event_id = v_event.id;
+
+  return jsonb_build_object(
+    'ok', true,
+    'expected', v_expected,
+    'present',  v_present,
+    'late',     v_late,
+    'absent',   v_absent
+  );
+end;
+$$;
+
+revoke all on function public.qr_token(text, bigint) from public, anon, authenticated;
+
 revoke all on function public.record_attendance(text, text) from public, anon;
 grant execute on function public.record_attendance(text, text) to authenticated;
 revoke all on function public.rotate_event_secret(uuid) from public, anon;
 grant execute on function public.rotate_event_secret(uuid) to authenticated;
+revoke all on function public.get_event_qr(text) from public, anon;
+grant execute on function public.get_event_qr(text) to authenticated;
+revoke all on function public.get_event_stats(uuid) from public, anon;
+grant execute on function public.get_event_stats(uuid) to authenticated;
 
 -- ------------------------------------------------------------
 -- 8. REALTIME (RLS still applies to what each user receives)
