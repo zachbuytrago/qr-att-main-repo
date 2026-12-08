@@ -15,8 +15,16 @@ export type AttendanceRecord = {
   status: AttendanceStatus;
 };
 
+/**
+ * Result codes: the ones from record_attendance() ('ok', 'duplicate',
+ * 'expired', 'invalid_qr', 'closed', 'not_started', 'ended', 'not_eligible',
+ * 'profile_incomplete', 'forbidden', 'unauthorized') plus app-side 'network'.
+ */
+export type RegisterCode = string;
+
 export type RegisterResult = {
   success: boolean;
+  code: RegisterCode;
   message: string;
   eventTitle?: string;
   status?: AttendanceStatus;
@@ -28,7 +36,7 @@ export async function registerAttendance(
 ): Promise<RegisterResult> {
   const parsed = parseQRPayload(rawPayload);
   if (!parsed.ok) {
-    return { success: false, message: parsed.message };
+    return { success: false, code: 'invalid_qr', message: parsed.message };
   }
 
   const { data, error } = await supabase.rpc('record_attendance', {
@@ -37,7 +45,11 @@ export async function registerAttendance(
   });
 
   if (error) {
-    return { success: false, message: 'Could not record attendance. Check your connection and try again.' };
+    return {
+      success: false,
+      code: 'network',
+      message: 'Could not record attendance. Check your connection and try again.',
+    };
   }
 
   const res = data as {
@@ -50,6 +62,7 @@ export async function registerAttendance(
 
   return {
     success: res.ok,
+    code: res.code ?? (res.ok ? 'ok' : 'error'),
     message: res.message,
     eventTitle: res.title,
     status: res.ok ? (res.status === 'late' ? 'late' : 'present') : undefined,
