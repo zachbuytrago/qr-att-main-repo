@@ -76,7 +76,7 @@ const ALL_PAGE_SIZE = 20;
 
 export default function TeacherScreen() {
   const { user } = useAuth();
-  const { role, loading: roleLoading } = useRole();
+  const { role, approval, loading: roleLoading } = useRole();
 
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
@@ -491,6 +491,28 @@ export default function TeacherScreen() {
         <Ionicons name="lock-closed-outline" size={48} color={COLORS.textSecondary} />
         <Text style={styles.lockTitle}>Teachers and Admins Only</Text>
         <Text style={styles.lockText}>Only teacher and admin accounts can create events.</Text>
+      </View>
+    );
+  }
+
+  // New teacher accounts wait for an admin (the database blocks them too).
+  if (role === 'teacher' && approval !== 'approved') {
+    const rejected = approval === 'rejected';
+    return (
+      <View style={styles.centered}>
+        <Ionicons
+          name={rejected ? 'close-circle-outline' : 'time-outline'}
+          size={48}
+          color={COLORS.textSecondary}
+        />
+        <Text style={styles.lockTitle}>
+          {rejected ? 'Teacher Access Not Approved' : 'Waiting for Approval'}
+        </Text>
+        <Text style={styles.lockText}>
+          {rejected
+            ? 'An administrator did not approve this teacher account. Contact your school administrator.'
+            : 'An administrator needs to approve your teacher account before you can create events. Come back to this tab after you have been approved.'}
+        </Text>
       </View>
     );
   }
