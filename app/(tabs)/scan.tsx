@@ -1,22 +1,24 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { CameraView, scanFromURLAsync, useCameraPermissions } from 'expo-camera';
 import * as ImagePicker from 'expo-image-picker';
+import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import AppButton from '@/components/AppButton';
+import ScanResultCard, { describeResult, TONE_COLOR } from '@/components/ScanResultCard';
 import { COLORS } from '@/constants/colors';
 
 import { useAuth } from '@/lib/auth';
-import { registerAttendance } from '@/lib/attendance';
+import { registerAttendance, type RegisterResult } from '@/lib/attendance';
 import { useRole } from '@/lib/role';
 
 export default function ScanScreen() {
+  const router = useRouter();
   const [permission, requestPermission] = useCameraPermissions();
   const [scanned, setScanned] = useState(false);
-  const [lastData, setLastData] = useState<string | null>(null);
-  const [message, setMessage] = useState<string | null>(null);
-  const [success, setSuccess] = useState(false);
+  // null while checking; set once the server (or the image reader) answers.
+  const [result, setResult] = useState<RegisterResult | null>(null);
   const [importing, setImporting] = useState(false);
   const { user } = useAuth();
   const { role, loading: roleLoading } = useRole();
@@ -66,23 +68,24 @@ export default function ScanScreen() {
 
 const handleBarcodeScanned = ({ data }: { data: string }) => {
   setScanned(true);
-  setLastData(data);
+  setResult(null);
   const studentId = user?.id ?? 'unknown';
-  registerAttendance(data, studentId).then((result) => {
-    setMessage(result.message);
-    setSuccess(result.success);
-  });
+  registerAttendance(data, studentId).then(setResult);
 };
 
 const handleScanAgain = () => {
   setScanned(false);
-  setLastData(null);
-  setMessage(null);
+  setResult(null);
+};
+
+const showImageError = (message: string) => {
+  setScanned(true);
+  setResult({ success: false, code: 'no_qr', message });
 };
 
 const handleImportImage = async () => {
   if (importing) return;
-  setMessage(null);
+  setResult(null);
 
   try {
     const picked = await ImagePicker.launchImageLibraryAsync({
@@ -95,32 +98,21 @@ const handleImportImage = async () => {
     const results = await scanFromURLAsync(picked.assets[0].uri, ['qr']);
 
     if (!results.length) {
-      setScanned(true);
-      setLastData(null);
-      setSuccess(false);
-      setMessage('No QR code found in that image. Try a clearer, closer picture.');
+      showImageError('No QR code found in that image. Try a clearer, closer picture.');
       return;
     }
 
     handleBarcodeScanned({ data: results[0].data });
   } catch {
-    setScanned(true);
-    setLastData(null);
-    setSuccess(false);
-    setMessage('Could not read that image. Please try another one.');
+    showImageError('Could not read that image. Please try another one.');
   } finally {
     setImporting(false);
   }
 };
 
-  const checking = scanned && !message;
-  const frameColor = !scanned
-    ? '#FFFFFF'
-    : checking
-    ? '#FFFFFF'
-    : success
-    ? '#4CAF50'
-    : '#EF5350';
+  const checking = scanned && !result;
+  // Frame corners take the result's color: green / orange / red.
+  const frameColor = !scanned || !result ? '#FFFFFF' : TONE_COLOR[describeResult(result).tone];
 
   return (
     <View style={styles.container}>
@@ -155,32 +147,14 @@ const handleImportImage = async () => {
       </View>
 
       {scanned ? (
-        <View style={styles.resultCard}>
-          {checking ? (
-            <Text style={styles.resultText}>Checking...</Text>
-          ) : (
-            <>
-              <View style={styles.resultRow}>
-                <Ionicons
-                  name={success ? 'checkmark-circle' : 'close-circle'}
-                  size={28}
-                  color={success ? '#2E7D32' : '#C62828'}
-                />
-                <Text
-                  style={[styles.resultText, success ? styles.success : styles.error]}
-                >
-                  {message}
-                </Text>
-              </View>
-              <AppButton
-                theme="primary"
-                title="Scan Again"
-                icon="refresh"
-                onPress={handleScanAgain}
-              />
-            </>
-          )}
-        </View>
+        <ScanResultCard
+          result={result}
+          onScanAgain={handleScanAgain}
+          onGoToProfile={() => {
+            handleScanAgain();
+            router.push('/(tabs)/profile');
+          }}
+        />
       ) : (
         <Pressable
           style={({ pressed }) => [
@@ -278,26 +252,6 @@ const styles = StyleSheet.create({
   galleryPillDisabled: { opacity: 0.5 },
   galleryText: { color: '#FFFFFF', fontSize: 14, fontWeight: '600' },
 
-  /* Result card */
-  resultCard: {
-    position: 'absolute',
-    left: 20,
-    right: 20,
-    bottom: 24,
-    backgroundColor: COLORS.card,
-    borderRadius: 16,
-    padding: 14,
-    gap: 12,
-  },
-  resultRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  resultText: {
-    flex: 1,
-    fontSize: 15,
-    fontWeight: '600',
-    color: COLORS.textPrimary,
-  },
-  success: { color: '#2E7D32' },
-  error: { color: '#C62828' },
   centered: {
     flex: 1,
     backgroundColor: COLORS.background,
