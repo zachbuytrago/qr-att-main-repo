@@ -718,6 +718,95 @@ begin
 end;
 $$;
 
+-- Admin analytics (campus-wide). Only events that have already started
+-- count. "Expected" = students whose program the event targeted (all
+-- students for an all-programs event), based on current student programs.
+create or replace function public.get_admin_analytics()
+returns jsonb
+language plpgsql security definer set search_path = public stable
+as $$
+declare
+  v_result jsonb;
+begin
+  if not public.is_admin() then
+    return jsonb_build_object('ok', false, 'code', 'forbidden', 'message', 'Admins only.');
+  end if;
+
+  with ev as (
+    select e.id, e.title, e.event_code, e.start_time, e.target_programs
+    from public.events e
+    where e.start_time is not null and e.start_time <= now()
+  ),
+  st as (
+    select id, program from public.profiles where role = 'student'
+  ),
+  elig as (   -- every (event, student) pair that was expected to attend
+    select ev.id as event_id, st.id as student_id, st.program
+    from ev
+    join st on cardinality(ev.target_programs) = 0 or st.program = any (ev.target_programs)
+  ),
+  att as (
+    select a.event_id, a.student_id, a.status, st.program
+    from public.attendance a
+    join ev on ev.id = a.event_id
+    left join st on st.id = a.student_id
+  ),
+  per_event as (
+    select ev.id, ev.title, ev.event_code, ev.start_time,
+           (select count(*) from elig where elig.event_id = ev.id)                        as expected,
+           (select count(*) from att  where att.event_id = ev.id)                         as attended,
+           (select count(*) from att  where att.event_id = ev.id and att.status = 'late')  as late
+    from ev
+  ),
+  per_program as (
+    select pr.code as program,
+           (select count(*) from elig where elig.program = pr.code)                     as expected,
+           (select count(*) from att  where att.program = pr.code)                      as attended,
+           (select count(*) from att  where att.program = pr.code and att.status = 'late') as late
+    from public.programs pr
+  )
+  select jsonb_build_object(
+    'ok', true,
+    'totals', (
+      select jsonb_build_object(
+        'students', (select count(*) from st),
+        'events',   count(*),
+        'expected', coalesce(sum(expected), 0),
+        'attended', coalesce(sum(attended), 0),
+        'late',     coalesce(sum(late), 0))
+      from per_event),
+    'by_program', (
+      select coalesce(jsonb_agg(jsonb_build_object(
+               'program', program, 'expected', expected,
+               'attended', attended, 'late', late) order by program), '[]'::jsonb)
+      from per_program),
+    'top_events', (
+      select coalesce(jsonb_agg(t order by rn), '[]'::jsonb)
+      from (
+        select row_number() over (order by attended::numeric / expected desc, attended desc) as rn,
+               jsonb_build_object('title', title, 'code', event_code, 'start_time', start_time,
+                                  'expected', expected, 'attended', attended, 'late', late) as t
+        from per_event where expected > 0
+        order by rn limit 5
+      ) x),
+    'trend', (
+      select coalesce(jsonb_agg(t order by start_time), '[]'::jsonb)
+      from (
+        select start_time,
+               jsonb_build_object('title', title, 'code', event_code, 'start_time', start_time,
+                                  'expected', expected, 'attended', attended, 'late', late) as t
+        from per_event
+        order by start_time desc limit 8
+      ) x)
+  ) into v_result;
+
+  return v_result;
+end;
+$$;
+
+revoke all on function public.get_admin_analytics() from public, anon;
+grant execute on function public.get_admin_analytics() to authenticated;
+
 revoke all on function public.qr_token(text, bigint) from public, anon, authenticated;
 
 revoke all on function public.record_attendance(text, text) from public, anon;

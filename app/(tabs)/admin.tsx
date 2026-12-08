@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 
+import AnalyticsPanel from '@/components/AnalyticsPanel';
 import { COLORS } from '@/constants/colors';
 import KeyboardAvoid from '@/components/KeyboardAvoid';
 import {
@@ -29,7 +30,7 @@ import { programLabel } from '@/lib/programs';
 
 const ROLES: Role[] = ['student', 'teacher', 'admin'];
 
-type Tab = 'users' | 'events' | 'records';
+type Tab = 'users' | 'events' | 'records' | 'analytics';
 
 const PAGE_SIZE = 15;
 
@@ -294,10 +295,16 @@ export default function AdminScreen() {
     tab === 'users' ? filteredUsers.length : tab === 'events' ? filteredEvents.length : filteredRecords.length;
   const shown = Math.min(limit, total);
 
-  const tiles: { key: Tab; label: string; value: number | undefined; icon: keyof typeof Ionicons.glyphMap }[] = [
+  const tiles: {
+    key: Tab;
+    label: string;
+    value: number | string | undefined;
+    icon: keyof typeof Ionicons.glyphMap;
+  }[] = [
     { key: 'users', label: 'Users', value: stats?.totalUsers, icon: 'people-outline' },
     { key: 'events', label: 'Events', value: stats?.totalEvents, icon: 'calendar-outline' },
     { key: 'records', label: 'Scans', value: stats?.totalAttendance, icon: 'checkmark-done-outline' },
+    { key: 'analytics', label: 'Insights', value: '%', icon: 'stats-chart-outline' },
   ];
 
   const chips: { value: string; label: string }[] =
@@ -365,6 +372,10 @@ export default function AdminScreen() {
         ))}
       </View>
 
+      {tab === 'analytics' ? (
+        <AnalyticsPanel refreshKey={stats?.totalAttendance} />
+      ) : (
+      <>
       {/* Search */}
       <View style={styles.searchBox}>
         <Ionicons name="search-outline" size={18} color={COLORS.textSecondary} />
@@ -582,6 +593,8 @@ export default function AdminScreen() {
         <Text style={styles.footnote}>
           Showing the {records.length} most recent scans out of {stats.totalAttendance}.
         </Text>
+      )}
+      </>
       )}
     </ScrollView>
     </KeyboardAvoid>
