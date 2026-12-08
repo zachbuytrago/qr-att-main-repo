@@ -14,6 +14,7 @@ import {
   type EventState,
 } from '@/lib/events';
 import { formatDateTime12 } from '@/lib/format';
+import { targetLabel } from '@/lib/programs';
 
 type Filter = 'available' | 'past';
 
@@ -172,6 +173,9 @@ export default function EventsScreen() {
                     <Ionicons name="location-outline" size={13} /> {event.venue}
                   </Text>
                 )}
+                <Text style={styles.meta}>
+                  <Ionicons name="school-outline" size={13} /> For: {targetLabel(event.target_programs)}
+                </Text>
                 {event.description && <Text style={styles.description}>{event.description}</Text>}
 
                 {didAttend ? (
