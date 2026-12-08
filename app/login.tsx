@@ -1,3 +1,4 @@
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { useState } from 'react';
 import {
   StyleSheet,
@@ -19,6 +20,19 @@ import PasswordInput from '@/components/PasswordInput';
 import { COLORS } from '@/constants/colors';
 import { signIn } from '@/lib/auth';
 import { validateEmail } from '@/lib/validation';
+
+/** Turn Supabase's sign-in errors into plain messages. */
+function friendlyLoginError(message: string): string {
+  const m = message.toLowerCase();
+  if (m.includes('invalid login credentials')) return 'Wrong email or password.';
+  if (m.includes('email not confirmed'))
+    return 'Please confirm your email first. Check your inbox for the link we sent.';
+  if (m.includes('network') || m.includes('fetch'))
+    return 'No connection. Check your internet and try again.';
+  if (m.includes('rate limit') || m.includes('too many'))
+    return 'Too many attempts. Please wait a minute and try again.';
+  return message;
+}
 
 export default function LoginScreen() {
   const insets = useSafeAreaInsets();
@@ -47,12 +61,12 @@ export default function LoginScreen() {
       const { data, error: authError } = await signIn(email.trim(), password);
 
       if (authError) {
-        setError(authError.message);
+        setError(friendlyLoginError(authError.message));
       } else {
         router.replace('/(tabs)');
       }
     } catch (err: any) {
-      setError(err?.message || 'Unexpected error');
+      setError(friendlyLoginError(err?.message || 'Something went wrong. Please try again.'));
     } finally {
       setLoading(false);
     }
@@ -102,7 +116,12 @@ export default function LoginScreen() {
                 Forgot password?
               </Link>
 
-              {error && <Text style={styles.error}>{error}</Text>}
+              {error && (
+                <View style={styles.errorBox}>
+                  <Ionicons name="alert-circle" size={18} color={COLORS.danger} />
+                  <Text style={styles.error}>{error}</Text>
+                </View>
+              )}
 
               <View style={styles.actions}>
                 {loading ? (
@@ -185,11 +204,20 @@ const styles = StyleSheet.create({
     textAlign: 'right',
     marginTop: 10,
   },
+  errorBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: COLORS.danger + '14',
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    marginTop: 12,
+  },
   error: {
+    flex: 1,
     fontSize: 14,
     color: COLORS.danger,
-    marginTop: 12,
-    marginBottom: 4,
   },
   actions: {
     marginTop: 12,
