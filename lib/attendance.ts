@@ -88,6 +88,8 @@ export type TeacherEventAttendance = {
   endTime: string | null;
   venue: string | null;
   status: 'open' | 'closed';
+  /** Empty = all programs. */
+  targetPrograms: string[];
   attendeeCount: number;
   presentCount: number;
   lateCount: number;
@@ -113,7 +115,7 @@ export async function getTeacherEventAttendance(
 ): Promise<TeacherEventAttendance[]> {
   let query = supabase
     .from('events')
-    .select('id, event_code, title, start_time, end_time, venue, status')
+    .select('id, event_code, title, start_time, end_time, venue, status, target_programs')
     .order('created_at', { ascending: false });
   if (!allEvents) query = query.eq('created_by', userId);
 
@@ -156,6 +158,7 @@ export async function getTeacherEventAttendance(
       endTime: e.end_time,
       venue: e.venue,
       status: e.status,
+      targetPrograms: e.target_programs ?? [],
       attendeeCount: rows.length,
       presentCount: rows.filter((a: any) => a.status !== 'late').length,
       lateCount: rows.filter((a: any) => a.status === 'late').length,
@@ -167,6 +170,69 @@ export async function getTeacherEventAttendance(
       })),
     };
   });
+}
+
+/* ------------------------------------------------------------------ */
+/* Live counts: Expected / Present / Late / Absent                     */
+/* ------------------------------------------------------------------ */
+
+export type EventStats = {
+  /** Students the event is for (its target programs, or all students). */
+  expected: number;
+  present: number;
+  late: number;
+  /** Expected students with no scan yet. */
+  absent: number;
+};
+
+/** Counts come from the get_event_stats() database function (creator or admin only). */
+export async function getEventStats(eventId: string): Promise<EventStats | null> {
+  const { data, error } = await supabase.rpc('get_event_stats', { p_event_id: eventId });
+  if (error || !data) return null;
+
+  const res = data as { ok: boolean } & Partial<EventStats>;
+  if (!res.ok) return null;
+
+  return {
+    expected: res.expected ?? 0,
+    present: res.present ?? 0,
+    late: res.late ?? 0,
+    absent: res.absent ?? 0,
+  };
+}
+
+export type MissingStudent = {
+  studentId: string;
+  studentName: string;
+  program: string | null;
+};
+
+/**
+ * Students the event is for who have not scanned yet.
+ * RLS only returns students targeted by the teacher's own events (admins see all).
+ */
+export async function getMissingStudents(
+  targetPrograms: string[],
+  attendeeIds: string[]
+): Promise<MissingStudent[]> {
+  let query = supabase
+    .from('profiles')
+    .select('id, full_name, email, program')
+    .eq('role', 'student')
+    .order('full_name', { ascending: true });
+  if (targetPrograms.length > 0) query = query.in('program', targetPrograms);
+
+  const { data, error } = await query;
+  if (error) throw new Error(error.message);
+
+  const attended = new Set(attendeeIds);
+  return (data ?? [])
+    .filter((p: any) => !attended.has(p.id))
+    .map((p: any) => ({
+      studentId: p.id,
+      studentName: p.full_name || p.email,
+      program: p.program,
+    }));
 }
 
 export async function getTeacherEventSummary(
