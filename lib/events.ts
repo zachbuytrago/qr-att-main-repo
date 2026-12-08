@@ -10,6 +10,8 @@ export type Event = {
   venue?: string;
   description?: string;
   graceMinutes?: number;
+  /** Program codes that may attend. Empty = all programs. */
+  targetPrograms?: string[];
 };
 
 export type CloudEvent = {
@@ -21,6 +23,8 @@ export type CloudEvent = {
   venue: string | null;
   description: string | null;
   grace_minutes: number;
+  /** Empty array = open to all programs. */
+  target_programs: string[];
   status: EventStatus;
   created_by: string | null;
   created_at: string;
@@ -48,6 +52,7 @@ export async function createEvent(
       venue: event.venue?.trim() || null,
       description: event.description?.trim() || null,
       grace_minutes: event.graceMinutes ?? 15,
+      target_programs: event.targetPrograms ?? [],
       created_by: user?.id ?? null,
     }
   );
@@ -65,6 +70,7 @@ export type EventUpdate = {
   venue?: string;
   description?: string;
   graceMinutes?: number;
+  targetPrograms?: string[];
 };
 
 export async function updateEvent(
@@ -81,6 +87,7 @@ export async function updateEvent(
   }
 
   if (updates.graceMinutes !== undefined) payload.grace_minutes = updates.graceMinutes;
+  if (updates.targetPrograms !== undefined) payload.target_programs = updates.targetPrograms;
 
   const { error } = await supabase.from('events').update(payload).eq('id', eventId);
   return { error: error?.message ?? null };
