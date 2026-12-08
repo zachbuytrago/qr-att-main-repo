@@ -27,7 +27,6 @@ import {
   createEvent,
   getAllEventsForAdmin,
   getEventByCode,
-  getEventSecret,
   getEventsByTeacher,
   getEventState,
   rotateEventSecret,
@@ -37,9 +36,9 @@ import {
   type EventState,
 } from '@/lib/events';
 import { formatDateOnly, formatDateTime12, formatTime12 } from '@/lib/format';
-import { buildQRPayload } from '@/lib/qr';
 import { useRealtimeRefresh } from '@/lib/realtime';
 import { useRole } from '@/lib/role';
+import { type RotatingQRSource, useRotatingQR } from '@/lib/useRotatingQR';
 
 function generateEventCode() {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -96,15 +95,33 @@ export default function TeacherScreen() {
   );
   const [editTarget, setEditTarget] = useState<EditTarget | null>(null);
   const [editingPart, setEditingPart] = useState<'date' | 'time'>('date');
-  const [payload, setPayload] = useState<string | null>(null);
+  // Rotating QR: we keep which event to show; useRotatingQR fetches a fresh
+  // token from the server every 15 seconds.
+  const [formSource, setFormSource] = useState<RotatingQRSource | null>(null);
 
-  const [qrModal, setQrModal] = useState<{ event: CloudEvent; payload: string } | null>(null);
-  const [fullscreenQR, setFullscreenQR] = useState<{
-    payload: string;
-    title?: string;
-    code?: string;
-  } | null>(null);
+  const [qrModal, setQrModal] = useState<{ event: CloudEvent } | null>(null);
+  const [qrNonce, setQrNonce] = useState(0);
+  const [fullscreenQR, setFullscreenQR] = useState<'form' | 'modal' | null>(null);
   const [qrBusy, setQrBusy] = useState(false);
+
+  const formQR = useRotatingQR(formSource);
+  const modalQR = useRotatingQR(
+    qrModal
+      ? {
+          eventCode: qrModal.event.event_code,
+          title: qrModal.event.title,
+          start: qrModal.event.start_time ?? undefined,
+          end: qrModal.event.end_time ?? undefined,
+        }
+      : null,
+    qrNonce
+  );
+  const fullscreen =
+    fullscreenQR === 'form'
+      ? { qr: formQR, title: formSource?.title, code: formSource?.eventCode }
+      : fullscreenQR === 'modal'
+      ? { qr: modalQR, title: qrModal?.event.title, code: qrModal?.event.event_code }
+      : null;
   const [message, setMessage] = useState<string | null>(null);
 
   const [editingEventId, setEditingEventId] = useState<string | null>(null);
@@ -226,7 +243,7 @@ export default function TeacherScreen() {
     setDescription('');
     setStartDate(new Date());
     setEndDate(new Date(Date.now() + 60 * 60 * 1000));
-    setPayload(null);
+    setFormSource(null);
     setMessage(null);
   };
 
@@ -243,43 +260,26 @@ export default function TeacherScreen() {
     setEndDate(
       event.end_time ? new Date(event.end_time) : new Date(Date.now() + 60 * 60 * 1000)
     );
-    setPayload(null);
+    setFormSource(null);
     setMessage(null);
     setView('form');
   };
 
-  const showQR = async (event: { eventId: string; title: string; start: string; end: string }) => {
-    const token = await getEventSecret(event.eventId);
-    if (!token) {
-      setPayload(null);
-      setMessage('Saved, but the QR secret could not be loaded. Pull to refresh and try again.');
-      return;
-    }
-    setPayload(buildQRPayload({ ...event, token }));
-  };
-
-  const buildEventQR = async (event: CloudEvent): Promise<string | null> => {
-    const token = await getEventSecret(event.event_code);
-    if (!token) return null;
-    return buildQRPayload({
-      eventId: event.event_code,
+  const showQR = (event: { eventId: string; title: string; start: string; end: string }) => {
+    setFormSource({
+      eventCode: event.eventId,
       title: event.title,
-      token,
-      start: event.start_time ?? undefined,
-      end: event.end_time ?? undefined,
+      start: event.start,
+      end: event.end,
     });
   };
 
-  const handleShowQR = async (event: CloudEvent) => {
-    setBusyEventId(event.id);
-    const qr = await buildEventQR(event);
-    setBusyEventId(null);
-    if (!qr) {
-      Alert.alert('Error', 'Could not load the QR code for this event.');
-      return;
-    }
-    setQrModal({ event, payload: qr });
+  const handleShowQR = (event: CloudEvent) => {
+    setQrModal({ event });
   };
+
+  const qrStatusText = (qr: { payload: string | null; secondsLeft: number; error: string | null }) =>
+    qr.error ?? (qr.payload ? `New code in ${qr.secondsLeft}s` : 'Loading QR code...');
 
   const handleRegenerateQR = () => {
     if (!qrModal) return;
@@ -295,20 +295,13 @@ export default function TeacherScreen() {
           onPress: async () => {
             setQrBusy(true);
             const { error } = await rotateEventSecret(event.id);
+            setQrBusy(false);
             if (error) {
-              setQrBusy(false);
               Alert.alert('Error', error);
               return;
             }
-            const qr = await buildEventQR(event);
-            setQrBusy(false);
-            if (!qr) {
-              setQrModal(null);
-              Alert.alert('Error', 'The QR was regenerated but could not be loaded. Tap Show QR again.');
-              return;
-            }
-            setPayload(null);
-            setQrModal({ event, payload: qr });
+            setFormSource(null);
+            setQrNonce((n) => n + 1);
           },
         },
       ]
@@ -379,7 +372,7 @@ export default function TeacherScreen() {
   };
 
   const handleToggleStatus = (event: CloudEvent) => {
-    const nextStatus = event.status === 'open' ? 'closed' : 'open';
+    const nextStatus: CloudEvent['status'] = event.status === 'open' ? 'closed' : 'open';
     const verb = nextStatus === 'closed' ? 'Close' : 'Reopen';
 
     Alert.alert(
@@ -675,38 +668,25 @@ export default function TeacherScreen() {
         </View>
       )}
 
-      {payload && (
+      {formSource && (
         <View style={styles.resultCard}>
           <Text style={styles.resultTitle}>
             Scan this QR code with the Scan tab:
           </Text>
           <View style={styles.qrBox}>
-            <QRCode value={payload} size={200} />
+            {formQR.payload ? (
+              <QRCode value={formQR.payload} size={200} />
+            ) : (
+              <View style={{ width: 200, height: 200 }} />
+            )}
           </View>
-          {(() => {
-            try {
-              const p = JSON.parse(payload);
-              return (
-                <Text style={[styles.qrCaption, styles.qrCaptionForm]}>
-                  {p.title} · {p.event}
-                </Text>
-              );
-            } catch {
-              return null;
-            }
-          })()}
+          <Text style={[styles.qrCaption, styles.qrCaptionForm]}>
+            {formSource.title} · {formSource.eventCode}
+          </Text>
+          <Text style={styles.qrCountdown}>{qrStatusText(formQR)}</Text>
           <Pressable
             style={[styles.qrBtn, styles.qrBtnPrimary, styles.qrBtnFormFullscreen]}
-            onPress={() => {
-              let title: string | undefined;
-              let code: string | undefined;
-              try {
-                const p = JSON.parse(payload);
-                title = p.title;
-                code = p.event;
-              } catch {}
-              setFullscreenQR({ payload, title, code });
-            }}
+            onPress={() => setFullscreenQR('form')}
           >
             <Ionicons name="expand-outline" size={20} color="#FFFFFF" />
             <Text style={[styles.qrBtnText, styles.qrBtnTextPrimary]}>View Fullscreen</Text>
@@ -803,18 +783,17 @@ export default function TeacherScreen() {
                 <Text style={styles.modalTitle}>{qrModal.event.title}</Text>
                 <Text style={[styles.qrCaption, styles.qrCaptionModal]}>{qrModal.event.event_code}</Text>
                 <View style={styles.qrBox}>
-                  <QRCode value={qrModal.payload} size={220} />
+                  {modalQR.payload ? (
+                    <QRCode value={modalQR.payload} size={220} />
+                  ) : (
+                    <View style={{ width: 220, height: 220 }} />
+                  )}
                 </View>
+                <Text style={styles.qrCountdown}>{qrStatusText(modalQR)}</Text>
                 <View style={styles.modalActions}>
                   <Pressable
                     style={[styles.qrBtn, styles.qrBtnPrimary]}
-                    onPress={() =>
-                      setFullscreenQR({
-                        payload: qrModal.payload,
-                        title: qrModal.event.title,
-                        code: qrModal.event.event_code,
-                      })
-                    }
+                    onPress={() => setFullscreenQR('modal')}
                   >
                     <Ionicons name="expand-outline" size={20} color="#FFFFFF" />
                     <Text style={[styles.qrBtnText, styles.qrBtnTextPrimary]}>Fullscreen</Text>
@@ -846,10 +825,11 @@ export default function TeacherScreen() {
       </Modal>
 
       <FullscreenQRModal
-        visible={!!fullscreenQR}
-        payload={fullscreenQR?.payload ?? null}
-        title={fullscreenQR?.title}
-        code={fullscreenQR?.code}
+        visible={!!fullscreen}
+        payload={fullscreen?.qr.payload ?? null}
+        title={fullscreen?.title}
+        code={fullscreen?.code}
+        status={fullscreen ? qrStatusText(fullscreen.qr) : undefined}
         onClose={() => setFullscreenQR(null)}
       />
     </ScrollView>
@@ -1217,6 +1197,13 @@ const styles = StyleSheet.create({
   },
   qrCaptionForm: {
     marginTop: 4,
+  },
+  qrCountdown: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: COLORS.textSecondary,
+    textAlign: 'center',
+    marginTop: 6,
   },
   qrBtn: {
     flexDirection: 'row',

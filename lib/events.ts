@@ -122,17 +122,31 @@ export async function rotateEventSecret(eventId: string): Promise<{ error: strin
   return { error: error?.message ?? null };
 }
 
-export async function getEventSecret(code: string): Promise<string | null> {
-  const { data, error } = await supabase
-    .from('events')
-    .select('event_secrets ( secret )')
-    .eq('event_code', code)
-    .maybeSingle();
+export type EventQrToken = {
+  token: string;
+  /** When this token stops being the current one (ISO string). */
+  expiresAt: string;
+  /** Seconds each token is the current one. */
+  period: number;
+};
 
+/**
+ * Rotating QR: ask the server for the token to show right now.
+ * The event secret never leaves the database; only short-lived tokens do.
+ */
+export async function getEventQr(code: string): Promise<EventQrToken | null> {
+  const { data, error } = await supabase.rpc('get_event_qr', { p_event_code: code });
   if (error || !data) return null;
-  const row: any = (data as any).event_secrets;
-  const secret = Array.isArray(row) ? row[0]?.secret : row?.secret;
-  return secret ?? null;
+
+  const res = data as {
+    ok: boolean;
+    token?: string;
+    expires_at?: string;
+    period?: number;
+  };
+  if (!res.ok || !res.token || !res.expires_at) return null;
+
+  return { token: res.token, expiresAt: res.expires_at, period: res.period ?? 15 };
 }
 
 export async function getEventByCode(

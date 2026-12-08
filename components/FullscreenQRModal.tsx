@@ -15,10 +15,12 @@ type Props = {
   payload: string | null;
   title?: string;
   code?: string;
+  /** Optional line under the QR, e.g. the rotating-QR countdown. */
+  status?: string;
   onClose: () => void;
 };
 
-export default function FullscreenQRModal({ visible, payload, title, code, onClose }: Props) {
+export default function FullscreenQRModal({ visible, payload, title, code, status, onClose }: Props) {
   const { width, height } = Dimensions.get('window');
   const qrSize = Math.min(width, height) * 0.78;
 
@@ -48,6 +50,7 @@ export default function FullscreenQRModal({ visible, payload, title, code, onClo
           </View>
         )}
 
+        {status && <Text style={styles.status}>{status}</Text>}
         <Text style={styles.hint}>Tap anywhere to exit fullscreen</Text>
       </Pressable>
     </Modal>
@@ -89,6 +92,12 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
     padding: 20,
     borderRadius: 16,
+  },
+  status: {
+    marginTop: 20,
+    fontSize: 16,
+    fontWeight: '600',
+    color: '#FFFFFF',
   },
   hint: {
     marginTop: 24,
