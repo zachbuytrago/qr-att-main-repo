@@ -15,12 +15,20 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { COLORS } from '@/constants/colors';
 import KeyboardAvoid from '@/components/KeyboardAvoid';
-import { getTeacherEventAttendance, type TeacherEventAttendance } from '@/lib/attendance';
+import {
+  getEventStats,
+  getMissingStudents,
+  getTeacherEventAttendance,
+  type EventStats,
+  type MissingStudent,
+  type TeacherEventAttendance,
+} from '@/lib/attendance';
 import { useAuth } from '@/lib/auth';
 import { getAttendanceHistory, type AttendanceRecord } from '@/lib/attendance';
 import { getEventState, type EventState } from '@/lib/events';
 import { formatDateOnly, formatDateTime12, formatTime12 } from '@/lib/format';
 import { getProfile, type Role } from '@/lib/profiles';
+import { programLabel, targetLabel } from '@/lib/programs';
 import { useRealtimeRefresh } from '@/lib/realtime';
 
 export default function HistoryScreen() {
@@ -35,7 +43,11 @@ export default function HistoryScreen() {
   const [limit, setLimit] = useState(PAGE_SIZE);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [attQuery, setAttQuery] = useState('');
-  const [attFilter, setAttFilter] = useState<'all' | 'present' | 'late'>('all');
+  const [attFilter, setAttFilter] = useState<'all' | 'present' | 'late' | 'absent'>('all');
+  // Live panel for the open event: counts + who hasn't scanned yet.
+  const [stats, setStats] = useState<EventStats | null>(null);
+  const [missing, setMissing] = useState<MissingStudent[]>([]);
+  const [liveError, setLiveError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -97,18 +109,81 @@ export default function HistoryScreen() {
     [teacherEvents, selectedId]
   );
 
-  const selectedAttendees = useMemo(() => {
+  // Refetch the live counts whenever the open event changes or someone scans
+  // (realtime reloads `teacherEvents`, which changes attendeeCount).
+  const selectedEventId = selected?.eventId ?? null;
+  const selectedCount = selected?.attendeeCount ?? 0;
+  const selectedTargets = selected?.targetPrograms.join(',') ?? '';
+  useEffect(() => {
+    if (!selected) {
+      setStats(null);
+      setMissing([]);
+      setLiveError(null);
+      return;
+    }
+    let active = true;
+    Promise.all([
+      getEventStats(selected.eventId),
+      getMissingStudents(
+        selected.targetPrograms,
+        selected.attendees.map((a) => a.studentId)
+      ),
+    ])
+      .then(([s, m]) => {
+        if (!active) return;
+        setStats(s);
+        setMissing(m);
+        setLiveError(s ? null : 'Could not load live counts.');
+      })
+      .catch((e: any) => {
+        if (active) setLiveError(e?.message ?? 'Could not load live counts.');
+      });
+    return () => {
+      active = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedEventId, selectedCount, selectedTargets]);
+
+  type SheetRow = {
+    key: string;
+    name: string;
+    meta: string;
+    kind: 'present' | 'late' | 'absent';
+  };
+
+  const sheetRows = useMemo((): SheetRow[] => {
     if (!selected) return [];
     const aq = attQuery.trim().toLowerCase();
+    const matches = (name: string) => !aq || name.toLowerCase().includes(aq);
+
+    if (attFilter === 'absent') {
+      return missing
+        .filter((m) => matches(m.studentName))
+        .map((m) => ({
+          key: m.studentId,
+          name: m.studentName,
+          meta: programLabel(m.program) ?? 'No program',
+          kind: 'absent' as const,
+        }));
+    }
+
     return [...selected.attendees]
       .filter((a) => attFilter === 'all' || a.status === attFilter)
-      .filter((a) => !aq || (a.studentName ?? '').toLowerCase().includes(aq))
-      .sort((a, b) => (a.studentName ?? '').localeCompare(b.studentName ?? ''));
-  }, [selected, attQuery, attFilter]);
+      .filter((a) => matches(a.studentName ?? ''))
+      .sort((a, b) => (a.studentName ?? '').localeCompare(b.studentName ?? ''))
+      .map((a) => ({
+        key: a.studentId + a.scannedAt,
+        name: a.studentName ?? shortId(a.studentId),
+        meta: `${formatTime12(a.scannedAt)} · ${formatDateOnly(a.scannedAt)}`,
+        kind: a.status === 'late' ? ('late' as const) : ('present' as const),
+      }));
+  }, [selected, attQuery, attFilter, missing]);
 
   const openEvent = (id: string) => {
     setAttQuery('');
     setAttFilter('all');
+    setStats(null);
+    setMissing([]);
     setSelectedId(id);
   };
 
@@ -160,6 +235,9 @@ export default function HistoryScreen() {
     const selectedState = selected ? getEventState(toCloud(selected), now) : null;
     const presentTotal = selected?.presentCount ?? 0;
     const lateTotal = selected?.lateCount ?? 0;
+    // While the event can still be scanned, missing students aren't absent yet.
+    const absentLabel =
+      selectedState === 'ongoing' || selectedState === 'upcoming' ? 'Not yet' : 'Absent';
 
     return (
       <KeyboardAvoid>
@@ -306,8 +384,38 @@ export default function HistoryScreen() {
                     <Text style={styles.evMeta}>{formatDateTime12(selected.startTime)}</Text>
                   )}
                   {selected.venue && <Text style={styles.evMeta}>{selected.venue}</Text>}
+                  <Text style={styles.evMeta}>For: {targetLabel(selected.targetPrograms)}</Text>
                 </View>
               </View>
+
+              {/* ---------------- Live counts ---------------- */}
+              <View style={styles.statRow}>
+                {(
+                  [
+                    { label: 'Expected', value: stats?.expected, color: COLORS.textPrimary },
+                    { label: 'Present', value: stats?.present ?? presentTotal, color: '#2E7D5B' },
+                    { label: 'Late', value: stats?.late ?? lateTotal, color: '#C77700' },
+                    { label: absentLabel, value: stats?.absent, color: COLORS.danger },
+                  ] as const
+                ).map((t) => (
+                  <View key={t.label} style={styles.statTile}>
+                    <Text style={[styles.statValue, { color: t.color }]}>
+                      {t.value ?? '–'}
+                    </Text>
+                    <Text style={styles.statLabel}>{t.label}</Text>
+                  </View>
+                ))}
+              </View>
+              {liveError ? (
+                <Text style={[styles.statNote, { color: COLORS.danger }]}>{liveError}</Text>
+              ) : (
+                selectedState === 'ongoing' && (
+                  <View style={styles.liveRow}>
+                    <View style={styles.liveDot} />
+                    <Text style={styles.statNote}>Live: updates as students scan</Text>
+                  </View>
+                )
+              )}
 
               <View style={styles.evChipRow}>
                 {(
@@ -315,6 +423,7 @@ export default function HistoryScreen() {
                     { value: 'all', label: `All (${selected.attendeeCount})` },
                     { value: 'present', label: `Present (${presentTotal})` },
                     { value: 'late', label: `Late (${lateTotal})` },
+                    { value: 'absent', label: `${absentLabel} (${missing.length})` },
                   ] as const
                 ).map((c) => (
                   <Pressable
@@ -350,36 +459,42 @@ export default function HistoryScreen() {
               </View>
 
               <FlatList
-                data={selectedAttendees}
-                keyExtractor={(a) => a.studentId + a.scannedAt}
+                data={sheetRows}
+                keyExtractor={(r) => r.key}
                 style={styles.shList}
                 contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}
                 keyboardShouldPersistTaps="handled"
                 ListEmptyComponent={
                   <Text style={styles.evEmpty}>
-                    {selected.attendees.length === 0
+                    {attFilter === 'absent'
+                      ? missing.length === 0
+                        ? 'Everyone expected has scanned.'
+                        : 'No students match your search.'
+                      : selected.attendees.length === 0
                       ? 'No one has scanned yet.'
                       : 'No students match your search or filter.'}
                   </Text>
                 }
-                renderItem={({ item: a, index }) => (
+                renderItem={({ item: r, index }) => (
                   <View style={[styles.shRow, index > 0 && styles.evRowDivider]}>
                     <View style={styles.evBody}>
                       <Text style={styles.shName} numberOfLines={2}>
-                        {a.studentName ?? shortId(a.studentId)}
+                        {r.name}
                       </Text>
-                      <Text style={styles.evMeta}>
-                        {formatTime12(a.scannedAt)} · {formatDateOnly(a.scannedAt)}
-                      </Text>
+                      <Text style={styles.evMeta}>{r.meta}</Text>
                     </View>
                     <View
                       style={[
                         styles.evPill,
-                        a.status === 'late' ? styles.pillLate : styles.pillPresent,
+                        r.kind === 'late'
+                          ? styles.pillLate
+                          : r.kind === 'absent'
+                          ? styles.pillAbsent
+                          : styles.pillPresent,
                       ]}
                     >
                       <Text style={styles.evPillText}>
-                        {a.status === 'late' ? 'Late' : 'Present'}
+                        {r.kind === 'late' ? 'Late' : r.kind === 'absent' ? absentLabel : 'Present'}
                       </Text>
                     </View>
                   </View>
@@ -555,6 +670,24 @@ const styles = StyleSheet.create({
   },
   pillPresent: { backgroundColor: '#2E7D5B' },
   pillLate: { backgroundColor: '#C77700' },
+  pillAbsent: { backgroundColor: COLORS.danger },
+
+  // ---- live counts ----
+  statRow: { flexDirection: 'row', gap: 8, marginTop: 16 },
+  statTile: {
+    flex: 1,
+    alignItems: 'center',
+    backgroundColor: COLORS.card,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    paddingVertical: 10,
+  },
+  statValue: { fontSize: 22, fontWeight: '800' },
+  statLabel: { fontSize: 11, fontWeight: '600', color: COLORS.textSecondary, marginTop: 2 },
+  statNote: { fontSize: 12, color: COLORS.textSecondary },
+  liveRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 8 },
+  liveDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: '#2E7D5B' },
   statusPillText: { color: '#FFFFFF', fontSize: 10, fontWeight: '700' },
   container: {
     flex: 1,
