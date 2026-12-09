@@ -2,6 +2,7 @@ import { useFocusEffect } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Alert,
   Animated,
   FlatList,
   Modal,
@@ -31,7 +32,13 @@ import {
   type TeacherEventAttendance,
 } from '@/lib/attendance';
 import { useAuth } from '@/lib/auth';
-import { getAttendanceHistory, type AttendanceRecord } from '@/lib/attendance';
+import {
+  getAttendanceHistory,
+  setUniformManual,
+  type AttendanceRecord,
+  type CheckinMethod,
+  type UniformResult,
+} from '@/lib/attendance';
 import { getEventState, getEventsForStudent, type CloudEvent, type EventState } from '@/lib/events';
 import { missedEvents } from '@/lib/home';
 import { formatDateOnly, formatDateTime12, formatTime12 } from '@/lib/format';
@@ -110,7 +117,7 @@ export default function HistoryScreen() {
     }, [load])
   );
 
-  useRealtimeRefresh('history', ['attendance', 'events'], load);
+  useRealtimeRefresh('history', ['attendance', 'events', 'uniform_checks'], load);
 
   const q = query.trim().toLowerCase();
 
@@ -168,6 +175,9 @@ export default function HistoryScreen() {
     name: string;
     meta: string;
     kind: 'present' | 'late' | 'absent';
+    studentId: string;
+    method?: CheckinMethod;
+    uniform?: UniformResult | null;
   };
 
   const sheetRows = useMemo((): SheetRow[] => {
@@ -183,6 +193,7 @@ export default function HistoryScreen() {
           name: m.studentName,
           meta: programLabel(m.program) ?? 'No program',
           kind: 'absent' as const,
+          studentId: m.studentId,
         }));
     }
 
@@ -195,8 +206,40 @@ export default function HistoryScreen() {
         name: a.studentName ?? shortId(a.studentId),
         meta: `${formatTime12(a.scannedAt)} · ${formatDateOnly(a.scannedAt)}`,
         kind: a.status === 'late' ? ('late' as const) : ('present' as const),
+        studentId: a.studentId,
+        method: a.method,
+        uniform: a.uniform,
       }));
   }, [selected, attQuery, attFilter, missing]);
+
+  // Uniform summary for the open event: only checked-in students count.
+  const uniformSummary = useMemo(() => {
+    const list = selected?.attendees ?? [];
+    return {
+      ok: list.filter((a) => a.uniform === 'compliant').length,
+      bad: list.filter((a) => a.uniform === 'noncompliant').length,
+      none: list.filter((a) => a.uniform === null).length,
+      card: list.filter((a) => a.method === 'rfid').length,
+    };
+  }, [selected]);
+
+  /** Teacher marks a checked-in student's uniform by hand (e.g. QR check-ins). */
+  const markUniform = (r: SheetRow) => {
+    if (!selected || r.kind === 'absent') return;
+    const save = async (result: UniformResult) => {
+      const res = await setUniformManual(selected.eventId, r.studentId, result);
+      if (!res.ok) {
+        Alert.alert('Uniform', res.message);
+        return;
+      }
+      load();
+    };
+    Alert.alert(r.name, 'Mark this student\'s uniform', [
+      { text: 'In uniform', onPress: () => save('compliant') },
+      { text: 'Not in uniform', style: 'destructive', onPress: () => save('noncompliant') },
+      { text: 'Cancel', style: 'cancel' },
+    ]);
+  };
 
   type StudentRow = {
     key: string;
@@ -204,6 +247,8 @@ export default function HistoryScreen() {
     code: string;
     when: string | null;
     kind: 'present' | 'late' | 'missed';
+    method?: CheckinMethod;
+    uniform?: UniformResult | null;
   };
 
   // One list of check-ins + missed events, filtered, then grouped by month.
@@ -215,6 +260,8 @@ export default function HistoryScreen() {
         code: r.eventId,
         when: r.scannedAt,
         kind: r.status === 'late' ? ('late' as const) : ('present' as const),
+        method: r.method,
+        uniform: r.uniform,
       })),
       ...missed.map((e) => ({
         key: `m-${e.id}`,
@@ -474,6 +521,13 @@ export default function HistoryScreen() {
                 )
               )}
 
+              {selected.attendeeCount > 0 && (
+                <Text style={styles.statNote}>
+                  Uniform: {uniformSummary.ok} in uniform · {uniformSummary.bad} not in uniform ·{' '}
+                  {uniformSummary.none} not checked · {uniformSummary.card} by card. Tap a student to mark.
+                </Text>
+              )}
+
               <View style={styles.evChipRow}>
                 {(
                   [
@@ -533,18 +587,45 @@ export default function HistoryScreen() {
                   </Text>
                 }
                 renderItem={({ item: r, index }) => (
-                  <View style={[styles.shRow, index > 0 && styles.evRowDivider]}>
+                  <Pressable
+                    style={[styles.shRow, index > 0 && styles.evRowDivider]}
+                    onPress={() => markUniform(r)}
+                    disabled={r.kind === 'absent'}
+                  >
                     <View style={styles.evBody}>
                       <Text style={styles.shName} numberOfLines={2}>
                         {r.name}
                       </Text>
-                      <Text style={styles.evMeta}>{r.meta}</Text>
+                      <Text style={styles.evMeta}>
+                        {r.meta}
+                        {r.kind !== 'absent' ? ` · ${r.method === 'rfid' ? 'Card' : 'QR'}` : ''}
+                      </Text>
                     </View>
-                    <Badge
-                      label={r.kind === 'late' ? 'Late' : r.kind === 'absent' ? absentLabel : 'Present'}
-                      tone={r.kind === 'late' ? 'late' : r.kind === 'absent' ? 'absent' : 'present'}
-                    />
-                  </View>
+                    <View style={styles.shBadges}>
+                      {r.kind !== 'absent' && (
+                        <Badge
+                          label={
+                            r.uniform === 'compliant'
+                              ? 'In uniform'
+                              : r.uniform === 'noncompliant'
+                              ? 'Not in uniform'
+                              : 'Not checked'
+                          }
+                          tone={
+                            r.uniform === 'compliant'
+                              ? 'present'
+                              : r.uniform === 'noncompliant'
+                              ? 'absent'
+                              : 'closed'
+                          }
+                        />
+                      )}
+                      <Badge
+                        label={r.kind === 'late' ? 'Late' : r.kind === 'absent' ? absentLabel : 'Present'}
+                        tone={r.kind === 'late' ? 'late' : r.kind === 'absent' ? 'absent' : 'present'}
+                      />
+                    </View>
+                  </Pressable>
                 )}
               />
             </View>
@@ -645,9 +726,19 @@ export default function HistoryScreen() {
                 {item.when
                   ? item.kind === 'missed'
                     ? `Started ${formatDateTime12(item.when)}`
-                    : `Scanned ${formatDateTime12(item.when)}`
+                    : `${item.method === 'rfid' ? 'Card tap' : 'Scanned'} ${formatDateTime12(item.when)}`
                   : 'No date'}
               </Text>
+              {item.kind !== 'missed' && (
+                <Text style={styles.evMeta}>
+                  Uniform:{' '}
+                  {item.uniform === 'compliant'
+                    ? 'in uniform'
+                    : item.uniform === 'noncompliant'
+                    ? 'not in uniform'
+                    : 'not checked'}
+                </Text>
+              )}
               <Text style={styles.evMeta}>Code {item.code}</Text>
             </View>
             <Badge
@@ -835,6 +926,7 @@ const styles = StyleSheet.create({
   },
   shRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 12, paddingHorizontal: 14 },
   shName: { fontSize: 15, fontWeight: '600', color: COLORS.textPrimary },
+  shBadges: { alignItems: 'flex-end', gap: 4 },
 
   statusPill: {
     borderRadius: 999,

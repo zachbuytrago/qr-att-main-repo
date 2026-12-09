@@ -10,6 +10,7 @@ SmartScan 2026 · CCS · Team ITEX
 | [EVENT_FLOW.md](EVENT_FLOW.md) | Important events as Event → Handler → Action → Result |
 | [SECURITY.md](SECURITY.md) | Every security control and where it lives |
 | [TESTING.md](TESTING.md) | Automated database checks and phone test results |
+| [RFID_KIOSK.md](RFID_KIOSK.md) | Dual check-in: RFID card + uniform camera kiosk alongside the rotating QR |
 
 ---
 
