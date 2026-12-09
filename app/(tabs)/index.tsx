@@ -1,81 +1,101 @@
-import { router } from 'expo-router';
-import { SafeAreaView, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useState } from 'react';
+import { RefreshControl, SafeAreaView, ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import AppButton from '@/components/AppButton';
-import Header from '@/components/Header';
+import AdminHome from '@/components/home/AdminHome';
+import StudentHome from '@/components/home/StudentHome';
+import TeacherHome from '@/components/home/TeacherHome';
+import Badge from '@/components/ui/Badge';
+import FadeIn from '@/components/ui/FadeIn';
+import Skeleton from '@/components/ui/Skeleton';
 import { COLORS } from '@/constants/colors';
-import { canAccessTab, useRole } from '@/lib/role';
+import { FONT, SPACING } from '@/constants/theme';
+import { useAuth } from '@/lib/auth';
+import { getProfile } from '@/lib/profiles';
+import { programLabel } from '@/lib/programs';
+import { useRole } from '@/lib/role';
+import { useLoad } from '@/lib/useLoad';
+
+function greeting(): string {
+  const h = new Date().getHours();
+  if (h < 12) return 'Good morning';
+  if (h < 18) return 'Good afternoon';
+  return 'Good evening';
+}
 
 export default function Index() {
-  const { role } = useRole();
+  const { user } = useAuth();
+  const { role, approval, loading: roleLoading } = useRole();
+  const [reloadKey, setReloadKey] = useState(0);
+  const [refreshing, setRefreshing] = useState(false);
+
+  const { data: profile } = useLoad(
+    () => (user ? getProfile(user.id) : Promise.resolve(null)),
+    reloadKey
+  );
+
+  const onRefresh = useCallback(() => {
+    setRefreshing(true);
+    setReloadKey((k) => k + 1);
+  }, []);
+  const onSettled = useCallback(() => setRefreshing(false), []);
+
+  const firstName = (profile?.full_name || user?.email || '').split(/[\s@]/)[0];
+  const roleLabel = role === 'admin' ? 'Administrator' : role === 'teacher' ? 'Teacher' : null;
 
   return (
     <SafeAreaView style={styles.container}>
-      <View style={styles.headerContainer}>
-        <Header title="ZIB QR Attendance" />
-      </View>
+      <ScrollView
+        contentContainerStyle={styles.content}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={COLORS.primary} />
+        }
+      >
+        <FadeIn>
+          <Text style={styles.hello}>{greeting()},</Text>
+          {firstName ? (
+            <Text style={styles.name}>{firstName}</Text>
+          ) : (
+            <Skeleton width={160} height={32} />
+          )}
+          <View style={styles.badges}>
+            {roleLabel && <Badge label={roleLabel} tone="info" />}
+            {role === 'student' && profile?.program && (
+              <Badge label={programLabel(profile.program, profile.major) ?? ''} tone="info" />
+            )}
+          </View>
+        </FadeIn>
 
-      <View style={styles.bodyContainer}>
-        <Text style={styles.mainTitle}>School Event Attendance</Text>
-        <Text style={styles.subtitle}>
-          Scan QR Codes to record attendance during school activities.
-        </Text>
-      </View>
-
-      <View style={styles.footerContainer}>
-        {canAccessTab(role, 'events') && (
-          <AppButton
-            title="Available Events"
-            icon="calendar-outline"
-            onPress={() => router.push('/events')}
-          />
-        )}
-        {canAccessTab(role, 'scan') && (
-          <AppButton
-            theme="primary"
-            title="Scan QR Code"
-            icon="qr-code-outline"
-            onPress={() => router.push('/scan')}
-          />
-        )}
-        {canAccessTab(role, 'teacher') && (
-          <AppButton
-            theme={role === 'teacher' ? 'primary' : undefined}
-            title="Create Event QR"
-            icon="clipboard-outline"
-            onPress={() => router.push('/teacher')}
-          />
-        )}
-        {canAccessTab(role, 'admin') && (
-          <AppButton
-            theme="primary"
-            title="Admin Dashboard"
-            icon="shield-outline"
-            onPress={() => router.push('/admin')}
-          />
-        )}
-        {canAccessTab(role, 'history') && (
-          <AppButton
-            title={role === 'student' ? 'Attendance History' : 'Event Attendance'}
-            icon="time-outline"
-            onPress={() => router.push('/history')}
-          />
-        )}
-        <AppButton
-          title="Profile"
-          icon="person-outline"
-          onPress={() => router.push('/profile')}
-        />
-      </View>
+        <View style={styles.body}>
+          {roleLoading || !role || !user ? (
+            <Skeleton height={120} />
+          ) : role === 'admin' ? (
+            <AdminHome reloadKey={reloadKey} onSettled={onSettled} />
+          ) : role === 'teacher' ? (
+            <TeacherHome
+              userId={user.id}
+              approved={approval === 'approved'}
+              reloadKey={reloadKey}
+              onSettled={onSettled}
+            />
+          ) : (
+            <StudentHome
+              userId={user.id}
+              program={profile?.program ?? null}
+              reloadKey={reloadKey}
+              onSettled={onSettled}
+            />
+          )}
+        </View>
+      </ScrollView>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: COLORS.background },
-  headerContainer: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-  bodyContainer: { paddingHorizontal: 24, marginBottom: 24 },
-  mainTitle: { fontSize: 22, fontWeight: '700', color: COLORS.textPrimary, marginBottom: 6 },
-  subtitle: { fontSize: 15, lineHeight: 21, color: COLORS.textSecondary },
-  footerContainer: { paddingHorizontal: 24, paddingBottom: 12, width: '100%' },
+  content: { padding: SPACING.xl, paddingBottom: SPACING.xxl },
+  hello: { fontSize: FONT.body, color: COLORS.textSecondary },
+  name: { fontSize: FONT.display, fontWeight: '800', color: COLORS.textPrimary },
+  badges: { flexDirection: 'row', flexWrap: 'wrap', gap: SPACING.sm, marginTop: SPACING.sm },
+  body: { marginTop: SPACING.lg },
 });
