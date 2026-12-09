@@ -8,6 +8,8 @@ import Badge from '@/components/ui/Badge';
 import type { Tone } from '@/constants/theme';
 import { COLORS } from '@/constants/colors';
 import KeyboardAvoid from '@/components/KeyboardAvoid';
+import FilterSheet from '@/components/ui/FilterSheet';
+import SegmentedControl from '@/components/ui/SegmentedControl';
 import {
   deleteAttendanceRecord,
   deleteEvent,
@@ -23,6 +25,13 @@ import {
   type AdminStats,
   type AdminUser,
 } from '@/lib/admin';
+import {
+  cancelCardEnrollment,
+  getCardLinkedAt,
+  getCardStudentIds,
+  removeCard,
+  startCardEnrollment,
+} from '@/lib/cards';
 import { getEventState, type EventState } from '@/lib/events';
 import { useRealtimeRefresh } from '@/lib/realtime';
 import { useRole } from '@/lib/role';
@@ -81,6 +90,16 @@ export default function AdminScreen() {
   const [limit, setLimit] = useState(PAGE_SIZE);
   const [expandedUserId, setExpandedUserId] = useState<string | null>(null);
 
+  // RFID cards: who has one, and the registration window that is open right now.
+  const [cardIds, setCardIds] = useState<Set<string>>(new Set());
+  const [enroll, setEnroll] = useState<{
+    studentId: string;
+    expiresAt: number;
+    startedAt: number;
+  } | null>(null);
+  const [cardBusyId, setCardBusyId] = useState<string | null>(null);
+  const [enrollLeft, setEnrollLeft] = useState(0);
+
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 30000);
@@ -89,12 +108,14 @@ export default function AdminScreen() {
 
   const load = useCallback(async () => {
     try {
-      const [s, u, e, a] = await Promise.all([
+      const [s, u, e, a, cards] = await Promise.all([
         getStats(),
         getAllUsers(),
         getAllEvents(),
         getAllAttendance(500),
+        getCardStudentIds(),
       ]);
+      setCardIds(cards);
       setStats(s);
       setUsers(u);
       setEvents(e);
@@ -114,7 +135,36 @@ export default function AdminScreen() {
     }, [role, load])
   );
 
-  useRealtimeRefresh('admin', ['attendance', 'events', 'profiles'], load, role === 'admin');
+  useRealtimeRefresh(
+    'admin',
+    ['attendance', 'events', 'profiles', 'student_cards'],
+    load,
+    role === 'admin'
+  );
+
+  // While a registration window is open: count down, and check every 2 s whether the card was tapped.
+  useEffect(() => {
+    if (!enroll) return;
+    const tick = () => setEnrollLeft(Math.max(0, Math.ceil((enroll.expiresAt - Date.now()) / 1000)));
+    tick();
+    const clock = setInterval(tick, 500);
+    const poll = setInterval(async () => {
+      // Done when a card was linked after the window opened (also works for "Replace card").
+      const linkedAt = await getCardLinkedAt(enroll.studentId);
+      if (linkedAt && new Date(linkedAt).getTime() >= enroll.startedAt - 2000) {
+        setCardIds(await getCardStudentIds());
+        setEnroll(null);
+        Alert.alert('Card registered', 'The student can now tap their ID card at the kiosk.');
+      } else if (Date.now() > enroll.expiresAt + 1500) {
+        setEnroll(null);
+        Alert.alert('Registration timed out', 'No card was tapped. Tap "Register card" to try again.');
+      }
+    }, 2000);
+    return () => {
+      clearInterval(clock);
+      clearInterval(poll);
+    };
+  }, [enroll]);
 
   const userById = useMemo(() => new Map(users.map((u) => [u.id, u])), [users]);
   const eventById = useMemo(() => new Map(events.map((e) => [e.id, e])), [events]);
@@ -230,6 +280,51 @@ export default function AdminScreen() {
     }
     setUsers((prev) =>
       prev.map((u) => (u.id === userId ? { ...u, approval_status: status } : u))
+    );
+  };
+
+  const handleRegisterCard = async (userId: string) => {
+    setCardBusyId(userId);
+    const res = await startCardEnrollment(userId);
+    setCardBusyId(null);
+    if (!res.ok) {
+      Alert.alert('Register card', res.message);
+      return;
+    }
+    const expires = res.expiresAt ? new Date(res.expiresAt).getTime() : Date.now() + 30000;
+    setEnroll({ studentId: userId, expiresAt: expires, startedAt: Date.now() });
+  };
+
+  const handleCancelEnroll = async () => {
+    setEnroll(null);
+    await cancelCardEnrollment();
+  };
+
+  const handleRemoveCard = (u: AdminUser) => {
+    Alert.alert(
+      'Remove card?',
+      `${u.full_name || u.email} will no longer be able to check in with their ID card.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Remove',
+          style: 'destructive',
+          onPress: async () => {
+            setCardBusyId(u.id);
+            const res = await removeCard(u.id);
+            setCardBusyId(null);
+            if (!res.ok) {
+              Alert.alert('Error', res.message);
+              return;
+            }
+            setCardIds((prev) => {
+              const next = new Set(prev);
+              next.delete(u.id);
+              return next;
+            });
+          },
+        },
+      ]
     );
   };
 
@@ -362,13 +457,13 @@ export default function AdminScreen() {
     tab === 'users'
       ? [
           { value: 'all', label: 'All' },
-          { value: 'pending', label: `Pending (${pendingCount})` },
-          ...ROLES.map((r) => ({ value: r, label: r })),
+          { value: 'pending', label: pendingCount > 0 ? `Pending ${pendingCount}` : 'Pending' },
+          ...ROLES.map((r) => ({ value: r, label: r.charAt(0).toUpperCase() + r.slice(1) })),
         ]
       : tab === 'events'
       ? [
           { value: 'all', label: 'All' },
-          { value: 'ongoing', label: STATE_LABEL.ongoing },
+          { value: 'ongoing', label: 'Live' },
           { value: 'upcoming', label: STATE_LABEL.upcoming },
           { value: 'ended', label: STATE_LABEL.ended },
           { value: 'closed', label: STATE_LABEL.closed },
@@ -420,6 +515,9 @@ export default function AdminScreen() {
               {u.program ? ` · ${programLabel(u.program, u.major)}` : ''}
             </Text>
           </View>
+          {u.role === 'student' && cardIds.has(u.id) && (
+            <Ionicons name="card" size={16} color={COLORS.primary} style={styles.cardIcon} />
+          )}
           {u.approval_status !== 'approved' && (
             <View style={[styles.rolePill, styles.pendingPill]}>
               <Text style={[styles.rolePillText, styles.pendingPillText]}>
@@ -461,6 +559,49 @@ export default function AdminScreen() {
               >
                 <Text style={[styles.roleChipText, { color: COLORS.danger }]}>Reject</Text>
               </Pressable>
+            )}
+          </View>
+        )}
+
+        {open && u.role === 'student' && (
+          <View style={styles.cardBox}>
+            <Text style={styles.cardTitle}>
+              ID card: {cardIds.has(u.id) ? 'registered' : 'not registered'}
+            </Text>
+            {enroll?.studentId === u.id ? (
+              <>
+                <Text style={styles.cardWait}>
+                  Tap the card on the kiosk reader now... {enrollLeft}s
+                </Text>
+                <Pressable style={styles.roleChip} onPress={handleCancelEnroll}>
+                  <Text style={styles.roleChipText}>Cancel</Text>
+                </Pressable>
+              </>
+            ) : (
+              <View style={styles.cardActions}>
+                <Pressable
+                  style={[styles.roleChip, styles.roleChipActive]}
+                  onPress={() => handleRegisterCard(u.id)}
+                  disabled={cardBusyId === u.id || !!enroll}
+                >
+                  <Text style={[styles.roleChipText, styles.roleChipTextActive]}>
+                    {cardBusyId === u.id
+                      ? '...'
+                      : cardIds.has(u.id)
+                      ? 'Replace card'
+                      : 'Register card'}
+                  </Text>
+                </Pressable>
+                {cardIds.has(u.id) && (
+                  <Pressable
+                    style={styles.roleChip}
+                    onPress={() => handleRemoveCard(u)}
+                    disabled={cardBusyId === u.id}
+                  >
+                    <Text style={[styles.roleChipText, { color: COLORS.danger }]}>Remove card</Text>
+                  </Pressable>
+                )}
+              </View>
             )}
           </View>
         )}
@@ -561,84 +702,55 @@ export default function AdminScreen() {
         <AnalyticsPanel refreshKey={stats?.totalAttendance} />
       ) : (
       <>
-      {/* Search */}
-      <View style={styles.searchBox}>
-        <Ionicons name="search-outline" size={18} color={COLORS.textSecondary} />
-        <TextInput
-          style={styles.searchInput}
-          value={query}
-          onChangeText={onSearch}
-          placeholder={
-            tab === 'users'
-              ? 'Search name or email'
-              : tab === 'events'
-              ? 'Search event title or code'
-              : 'Search student or event'
-          }
-          placeholderTextColor={COLORS.textSecondary}
-          autoCapitalize="none"
-          autoCorrect={false}
-        />
-        {query.length > 0 && (
-          <Pressable onPress={() => onSearch('')} hitSlop={8}>
-            <Ionicons name="close-circle" size={18} color={COLORS.textSecondary} />
-          </Pressable>
+      {/* Search + program filter */}
+      <View style={styles.searchRow}>
+        <View style={[styles.searchBox, styles.searchGrow]}>
+          <Ionicons name="search-outline" size={18} color={COLORS.textSecondary} />
+          <TextInput
+            style={styles.searchInput}
+            value={query}
+            onChangeText={onSearch}
+            placeholder={
+              tab === 'users'
+                ? 'Search name or email'
+                : tab === 'events'
+                ? 'Search event title or code'
+                : 'Search student or event'
+            }
+            placeholderTextColor={COLORS.textSecondary}
+            autoCapitalize="none"
+            autoCorrect={false}
+          />
+          {query.length > 0 && (
+            <Pressable onPress={() => onSearch('')} hitSlop={8}>
+              <Ionicons name="close-circle" size={18} color={COLORS.textSecondary} />
+            </Pressable>
+          )}
+        </View>
+        {tab === 'users' && (
+          <FilterSheet
+            title="Program"
+            value={programFilter}
+            onChange={(v) => {
+              setProgramFilter(v);
+              setGroupLimits({});
+            }}
+            options={[
+              { value: 'all', label: 'All programs' },
+              ...PROGRAMS.map((pr) => ({ value: pr.code as string, label: `${pr.code} · ${pr.name}` })),
+              { value: 'none', label: 'No program' },
+            ]}
+          />
         )}
       </View>
 
-      {/* Filters */}
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.chipRow}
-        keyboardShouldPersistTaps="handled"
-      >
-        {chips.map((c) => (
-          <Pressable
-            key={c.value}
-            style={[styles.chip, activeChip === c.value && styles.chipActive]}
-            onPress={() => pickChip(c.value)}
-          >
-            <Text style={[styles.chipText, activeChip === c.value && styles.chipTextActive]}>
-              {c.label}
-            </Text>
-          </Pressable>
-        ))}
-      </ScrollView>
-
-      {tab === 'users' && (
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.chipRow}
-          keyboardShouldPersistTaps="handled"
-        >
-          {[
-            { value: 'all', label: 'All programs' },
-            ...PROGRAMS.map((pr) => ({ value: pr.code as string, label: pr.code as string })),
-            { value: 'none', label: 'No program' },
-          ].map((c) => (
-            <Pressable
-              key={c.value}
-              style={[styles.chip, programFilter === c.value && styles.chipActive]}
-              onPress={() => {
-                setProgramFilter(c.value);
-                setGroupLimits({});
-              }}
-            >
-              <Text
-                style={[
-                  styles.chipText,
-                  styles.chipTextPlain,
-                  programFilter === c.value && styles.chipTextActive,
-                ]}
-              >
-                {c.label}
-              </Text>
-            </Pressable>
-          ))}
-        </ScrollView>
-      )}
+      {/* Filters: every option visible, equal widths */}
+      <SegmentedControl
+        style={styles.segments}
+        options={chips}
+        value={activeChip}
+        onChange={pickChip}
+      />
 
       <Text style={styles.countText}>
         {total === 0
@@ -784,6 +896,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
   },
   searchInput: { flex: 1, paddingVertical: 10, fontSize: 15, color: COLORS.textPrimary },
+  searchRow: { flexDirection: 'row', gap: 8, alignItems: 'center' },
+  searchGrow: { flex: 1, height: 48 },
+  segments: { marginTop: 10 },
   chipRow: { flexDirection: 'row', gap: 8, paddingTop: 10, paddingRight: 8 },
   chip: {
     borderRadius: 999,
@@ -875,14 +990,21 @@ const styles = StyleSheet.create({
   pendingPill: { backgroundColor: COLORS.warning + '33', marginRight: 6 },
   pendingPillText: { color: COLORS.textPrimary },
   roleRow: { flexDirection: 'row', gap: 8, paddingHorizontal: 12, paddingBottom: 12 },
+  cardIcon: { marginRight: 6 },
+  cardBox: { paddingHorizontal: 12, paddingBottom: 12, gap: 8 },
+  cardTitle: { fontSize: 13, fontWeight: '700', color: COLORS.textPrimary },
+  cardWait: { fontSize: 14, fontWeight: '600', color: COLORS.primary },
+  cardActions: { flexDirection: 'row', gap: 8 },
   roleChip: {
     flex: 1,
-    backgroundColor: COLORS.background,
-    borderRadius: 10,
+    flexBasis: 0,
+    height: 40,
+    backgroundColor: COLORS.card,
+    borderRadius: 12,
     borderWidth: 1,
     borderColor: COLORS.border,
-    paddingVertical: 8,
     alignItems: 'center',
+    justifyContent: 'center',
   },
   roleChipActive: { backgroundColor: COLORS.primary, borderColor: COLORS.primary },
   roleChipText: {

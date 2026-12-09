@@ -1,5 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
-import { StyleSheet, Text, View } from 'react-native';
+import { useState } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { COLORS } from '@/constants/colors';
 import { FONT, RADII, SPACING, TONES, type Tone } from '@/constants/theme';
@@ -16,7 +17,9 @@ const ICON: Record<CheckSeverity, keyof typeof Ionicons.glyphMap> = {
 };
 
 /** Rule-based flags from the analytics numbers. Not an AI model. */
-export default function SmartChecks({ checks }: { checks: SmartCheck[] }) {
+export default function SmartChecks({ checks, limit }: { checks: SmartCheck[]; limit?: number }) {
+  const [all, setAll] = useState(false);
+  const shown = limit && !all ? checks.slice(0, limit) : checks;
   return (
     <View style={styles.card}>
       <View style={styles.head}>
@@ -27,7 +30,7 @@ export default function SmartChecks({ checks }: { checks: SmartCheck[] }) {
         Automatic rules on your attendance data. Flags below {THRESHOLDS.lowAttendance}% attendance,
         over {THRESHOLDS.highLate}% late, or falling trends.
       </Text>
-      {checks.map((c, i) => (
+      {shown.map((c, i) => (
         <FadeIn key={c.id} delay={i * 60}>
           <View style={[styles.row, { backgroundColor: TONES[TONE[c.severity]].bg }]}>
             <Ionicons name={ICON[c.severity]} size={22} color={TONES[TONE[c.severity]].fg} />
@@ -39,11 +42,18 @@ export default function SmartChecks({ checks }: { checks: SmartCheck[] }) {
           </View>
         </FadeIn>
       ))}
+      {limit !== undefined && checks.length > limit && (
+        <Pressable onPress={() => setAll((v) => !v)} hitSlop={8} accessibilityRole="button" style={styles.more}>
+          <Text style={styles.moreText}>{all ? 'Show fewer' : `See all ${checks.length} checks`}</Text>
+        </Pressable>
+      )}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  more: { alignItems: 'center', paddingTop: SPACING.sm },
+  moreText: { fontSize: FONT.small, fontWeight: '700', color: COLORS.primary },
   card: {
     backgroundColor: COLORS.card,
     borderRadius: 14,

@@ -27,6 +27,10 @@ export default function Index() {
   const { role, approval, loading: roleLoading } = useRole();
   const [reloadKey, setReloadKey] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
+  // Home only scrolls when its content is taller than the screen (small phones, big fonts).
+  const [boxH, setBoxH] = useState(0);
+  const [contentH, setContentH] = useState(0);
+  const needsScroll = boxH > 0 && contentH > boxH + 1;
 
   const { data: profile } = useLoad(
     () => (user ? getProfile(user.id) : Promise.resolve(null)),
@@ -46,6 +50,12 @@ export default function Index() {
     <SafeAreaView style={styles.container}>
       <ScrollView
         contentContainerStyle={styles.content}
+        scrollEnabled={needsScroll}
+        showsVerticalScrollIndicator={needsScroll}
+        bounces={needsScroll}
+        overScrollMode={needsScroll ? 'auto' : 'never'}
+        onLayout={(e) => setBoxH(e.nativeEvent.layout.height)}
+        onContentSizeChange={(_, h) => setContentH(h)}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={COLORS.primary} />
         }
@@ -93,9 +103,9 @@ export default function Index() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: COLORS.background },
-  content: { padding: SPACING.xl, paddingBottom: SPACING.xxl },
+  content: { paddingHorizontal: SPACING.xl, paddingTop: SPACING.lg, paddingBottom: SPACING.lg },
   hello: { fontSize: FONT.body, color: COLORS.textSecondary },
   name: { fontSize: FONT.display, fontWeight: '800', color: COLORS.textPrimary },
   badges: { flexDirection: 'row', flexWrap: 'wrap', gap: SPACING.sm, marginTop: SPACING.sm },
-  body: { marginTop: SPACING.lg },
+  body: { marginTop: SPACING.md },
 });

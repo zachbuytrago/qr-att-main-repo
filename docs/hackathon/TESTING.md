@@ -64,7 +64,24 @@ Fill in during testing: ✅ pass · ❌ fail (+ note).
 | P23 | Smart checks | Admin → Insights after running both seed scripts | Flags for the weak recent events and falling trend; "No issues found" on clean data | | |
 | P24 | Long lists | Open Events, History and Admin users with seed data | Grouped sections, search and "Show more" work | | |
 
+## 2b. RFID kiosk (after running `supabase/gate/gate-schema.sql`)
+
+Automated: `supabase/tests/gate-checks.sql` ends with `RESULT: 47/47 checks passed`.
+
+| # | Test | Steps | Expected | Result | Notes |
+|---|---|---|---|---|---|
+| P25 | Kiosk starts | Run uvicorn in `gate/`, open `http://localhost:8000` | Dashboard loads, camera feed shows, `/api/status` has `"gate_key": true` | | |
+| P26 | Reader reaches kiosk | Flash ESP32, tap any card | Serial shows `HTTP 404` and red short-short-long (unregistered), not a 503 | | |
+| P27 | Register card | Admin → Users → student → Register card, tap card within 30 s | One long green, "Card registered" in app and dashboard | | |
+| P28 | Kiosk event | Teacher → event (QR + Kiosk) → Use kiosk | Button shows "Kiosk on"; dashboard chip names the event | | |
+| P29 | Compliant tap | Stand in polo, tap registered card | 2 green chirps; sheet shows Card + In uniform; attendance Present | | |
+| P30 | Non-compliant tap | Wear a civilian shirt, tap | 3 red buzzes; sheet shows Not in uniform; still Present | | |
+| P31 | Repeat tap | Tap the same card again | No second attendance row; newest uniform result replaces the old one | | |
+| P32 | Kiosk-only event | Set event to Kiosk only, scan its QR as a student | "Check in at the kiosk" | | |
+| P33 | QR stays Not checked | Check in by QR on a QR + Kiosk event | Sheet shows QR + Not checked; teacher can mark uniform by hand | | |
+| P34 | Wrong key | Change GATE_KEY in `secrets.h`, tap | Both LEDs + long beep; serial says wrong GATE_KEY; nothing saved | | |
+
 ## 3. Re-running the tests
-1. Supabase → SQL Editor → run `supabase/schema.sql` (safe to re-run).
+1. Supabase → SQL Editor → run `supabase/schema.sql` (safe to re-run), then `supabase/gate/gate-schema.sql`.
 2. Run `supabase/tests/hackathon-v2-checks.sql`. If asked about RLS, choose **Run without RLS** (it only creates temporary tables).
 3. Read the error message at the end: it is the report and ends with `RESULT: n/n checks passed`.

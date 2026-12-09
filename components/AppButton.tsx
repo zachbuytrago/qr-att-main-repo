@@ -24,7 +24,7 @@ export default function AppButton({ title, icon, theme, disabled, onPress }: Pro
         <Ionicons
           name={icon}
           size={22}
-          color={isPrimary ? COLORS.textOnPrimary : COLORS.textSecondary}
+          color={isPrimary ? COLORS.textOnPrimary : COLORS.primary}
           style={styles.icon}
         />
         <Text
@@ -32,7 +32,7 @@ export default function AppButton({ title, icon, theme, disabled, onPress }: Pro
             styles.label,
             isPrimary
               ? { color: COLORS.textOnPrimary, fontWeight: '700' }
-              : { color: COLORS.textPrimary },
+              : { color: COLORS.primary },
           ]}
         >
           {title}
@@ -48,8 +48,8 @@ const styles = StyleSheet.create({
     marginBottom: 14,
   },
   buttonInner: {
-    borderRadius: 10,
-    paddingVertical: 16,
+    borderRadius: 12,
+    height: 52,
     paddingHorizontal: 20,
     alignItems: 'center',
     justifyContent: 'center',
@@ -68,5 +68,5 @@ const styles = StyleSheet.create({
     opacity: 0.5,
   },
   icon: { paddingRight: 10 },
-  label: { fontSize: 17, fontWeight: '600' },
+  label: { fontSize: 16, fontWeight: '700' },
 });

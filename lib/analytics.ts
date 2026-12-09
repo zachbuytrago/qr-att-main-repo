@@ -4,6 +4,9 @@ export type AnalyticsCounts = {
   expected: number;
   attended: number;
   late: number;
+  /** Check-ins that have a uniform result (kiosk or teacher). Missing on older databases. */
+  uniform_checked?: number;
+  uniform_compliant?: number;
 };
 
 export type ProgramAnalytics = AnalyticsCounts & { program: string };
@@ -41,6 +44,18 @@ export async function getAdminAnalytics(): Promise<AdminAnalytics> {
 export function attendanceRate(c: AnalyticsCounts): number | null {
   if (!c.expected) return null;
   return Math.min(100, Math.round((c.attended / c.expected) * 100));
+}
+
+/** In-uniform share of the check-ins that have a uniform result, as a whole percent. */
+export function uniformRate(c: AnalyticsCounts): number | null {
+  if (!c.uniform_checked) return null;
+  return Math.round(((c.uniform_compliant ?? 0) / c.uniform_checked) * 100);
+}
+
+/** Share of check-ins that got a uniform result at all (the rest are "Not checked"). */
+export function uniformCoverage(c: AnalyticsCounts): number | null {
+  if (!c.attended || c.uniform_checked === undefined) return null;
+  return Math.min(100, Math.round((c.uniform_checked / c.attended) * 100));
 }
 
 /** Share of attendees who were late, as a whole percent. */

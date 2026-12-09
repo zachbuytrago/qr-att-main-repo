@@ -25,3 +25,13 @@ docs/*
 
 # env
 .env
+# TapIn Gate (kiosk): local-only files
+gate/venv/
+gate/.env
+gate/dataset/
+gate/captures/
+gate/runs/
+gate/__pycache__/
+gate/models/*.pt
+*.pt
+gate/firmware/**/secrets.h
