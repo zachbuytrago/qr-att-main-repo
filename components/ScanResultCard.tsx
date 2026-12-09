@@ -1,10 +1,10 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useEffect, useRef } from 'react';
-import { ActivityIndicator, Animated, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useMemo, useRef } from 'react';
+import { ActivityIndicator, Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 
-import AppButton from '@/components/AppButton';
 import { COLORS } from '@/constants/colors';
 import type { RegisterResult } from '@/lib/attendance';
+import { formatTime12 } from '@/lib/format';
 
 export type ResultTone = 'success' | 'warning' | 'error';
 
@@ -69,30 +69,49 @@ type Props = {
   onGoToProfile: () => void;
 };
 
-/** Bottom card on the Scan screen: slides up, icon pops in. */
+/**
+ * Scan feedback. While checking: a small card at the bottom. Once the server
+ * answers: the whole screen turns green / amber / red with a big icon, so it
+ * is readable from across a room when the phone is mirrored on a projector.
+ */
 export default function ScanResultCard({ result, onScanAgain, onGoToProfile }: Props) {
   const slide = useRef(new Animated.Value(0)).current;
+  const fade = useRef(new Animated.Value(0)).current;
   const pop = useRef(new Animated.Value(0)).current;
+  const textIn = useRef(new Animated.Value(0)).current;
 
-  // Slide the card in once; pop the icon each time a result arrives.
+  // Checking card: slide up once.
   useEffect(() => {
     Animated.spring(slide, { toValue: 1, useNativeDriver: true, friction: 8 }).start();
   }, [slide]);
 
+  // Result screen: fade the color in, pop the icon, then bring in the text.
   useEffect(() => {
     if (!result) return;
+    fade.setValue(0);
     pop.setValue(0);
-    Animated.spring(pop, { toValue: 1, useNativeDriver: true, friction: 4, tension: 120 }).start();
-  }, [result, pop]);
+    textIn.setValue(0);
+    Animated.parallel([
+      Animated.timing(fade, { toValue: 1, duration: 200, useNativeDriver: true }),
+      Animated.spring(pop, { toValue: 1, useNativeDriver: true, friction: 5, tension: 110 }),
+      Animated.timing(textIn, { toValue: 1, duration: 350, delay: 150, useNativeDriver: true }),
+    ]).start();
+  }, [result, fade, pop, textIn]);
 
-  const cardStyle = {
-    opacity: slide,
-    transform: [{ translateY: slide.interpolate({ inputRange: [0, 1], outputRange: [40, 0] }) }],
-  };
+  // Time shown on the success screen (when the answer arrived).
+  const checkedAt = useMemo(() => formatTime12(new Date()), [result]);
 
   if (!result) {
     return (
-      <Animated.View style={[styles.card, cardStyle]}>
+      <Animated.View
+        style={[
+          styles.card,
+          {
+            opacity: slide,
+            transform: [{ translateY: slide.interpolate({ inputRange: [0, 1], outputRange: [40, 0] }) }],
+          },
+        ]}
+      >
         <View style={styles.row}>
           <ActivityIndicator color={COLORS.primary} />
           <Text style={styles.checking}>Checking your attendance...</Text>
@@ -103,30 +122,64 @@ export default function ScanResultCard({ result, onScanAgain, onGoToProfile }: P
 
   const d = describeResult(result);
   const color = TONE_COLOR[d.tone];
+  const textStyle = {
+    opacity: textIn,
+    transform: [{ translateY: textIn.interpolate({ inputRange: [0, 1], outputRange: [16, 0] }) }],
+  };
 
   return (
-    <Animated.View style={[styles.card, { borderTopColor: color }, cardStyle]}>
-      <View style={styles.row}>
-        <Animated.View style={{ transform: [{ scale: pop }] }}>
-          <Ionicons name={d.icon} size={40} color={color} />
-        </Animated.View>
-        <View style={styles.body}>
-          <Text style={[styles.title, { color }]}>{d.title}</Text>
-          {result.eventTitle && <Text style={styles.event}>{result.eventTitle}</Text>}
-          <Text style={styles.message}>{result.message}</Text>
-          {d.hint && <Text style={styles.hint}>{d.hint}</Text>}
-        </View>
-      </View>
+    <Animated.View style={[StyleSheet.absoluteFill, styles.overlay, { backgroundColor: color, opacity: fade }]}>
+      <Animated.View style={[styles.iconCircle, { transform: [{ scale: pop }] }]}>
+        <Ionicons name={d.icon} size={92} color="#FFFFFF" />
+      </Animated.View>
 
-      {result.code === 'profile_incomplete' && (
-        <AppButton theme="primary" title="Go to Profile" icon="person-outline" onPress={onGoToProfile} />
-      )}
-      <AppButton
-        theme={result.code === 'profile_incomplete' ? undefined : 'primary'}
-        title="Scan Again"
-        icon="refresh"
-        onPress={onScanAgain}
-      />
+      <Animated.View
+        style={[styles.textBlock, textStyle]}
+        accessibilityLiveRegion="polite"
+        accessible
+        accessibilityLabel={`${d.title}. ${result.message}`}
+      >
+        <Text style={styles.bigTitle}>{d.title}</Text>
+        {result.eventTitle ? <Text style={styles.bigEvent}>{result.eventTitle}</Text> : null}
+        {result.success ? <Text style={styles.bigTime}>Recorded at {checkedAt}</Text> : null}
+        <Text style={styles.bigMessage}>{result.message}</Text>
+        {d.hint ? <Text style={styles.bigHint}>{d.hint}</Text> : null}
+      </Animated.View>
+
+      <Animated.View style={[styles.actions, textStyle]}>
+        {result.code === 'profile_incomplete' && (
+          <Pressable
+            style={[styles.bigButton, styles.bigButtonSolid]}
+            onPress={onGoToProfile}
+            accessibilityRole="button"
+          >
+            <Ionicons name="person-outline" size={20} color={color} />
+            <Text style={[styles.bigButtonText, { color }]}>Go to Profile</Text>
+          </Pressable>
+        )}
+        <Pressable
+          style={[
+            styles.bigButton,
+            result.code === 'profile_incomplete' ? styles.bigButtonOutline : styles.bigButtonSolid,
+          ]}
+          onPress={onScanAgain}
+          accessibilityRole="button"
+        >
+          <Ionicons
+            name="refresh"
+            size={20}
+            color={result.code === 'profile_incomplete' ? '#FFFFFF' : color}
+          />
+          <Text
+            style={[
+              styles.bigButtonText,
+              { color: result.code === 'profile_incomplete' ? '#FFFFFF' : color },
+            ]}
+          >
+            {result.success ? 'Done, scan another' : 'Scan again'}
+          </Text>
+        </Pressable>
+      </Animated.View>
     </Animated.View>
   );
 }
@@ -150,10 +203,46 @@ const styles = StyleSheet.create({
     elevation: 8,
   },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  body: { flex: 1 },
-  title: { fontSize: 18, fontWeight: '800' },
-  event: { fontSize: 14, fontWeight: '600', color: COLORS.textPrimary, marginTop: 2 },
-  message: { fontSize: 14, color: COLORS.textSecondary, marginTop: 4, lineHeight: 19 },
-  hint: { fontSize: 13, color: COLORS.textSecondary, marginTop: 4, lineHeight: 18, fontStyle: 'italic' },
   checking: { fontSize: 15, fontWeight: '600', color: COLORS.textPrimary },
+
+  overlay: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 28,
+    gap: 22,
+  },
+  iconCircle: {
+    width: 150,
+    height: 150,
+    borderRadius: 75,
+    backgroundColor: 'rgba(255,255,255,0.2)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  textBlock: { alignItems: 'center', gap: 6 },
+  bigTitle: { fontSize: 30, fontWeight: '800', color: '#FFFFFF', textAlign: 'center' },
+  bigEvent: { fontSize: 20, fontWeight: '700', color: '#FFFFFF', textAlign: 'center' },
+  bigTime: { fontSize: 16, fontWeight: '600', color: 'rgba(255,255,255,0.9)' },
+  bigMessage: { fontSize: 16, color: 'rgba(255,255,255,0.9)', textAlign: 'center', lineHeight: 22 },
+  bigHint: {
+    fontSize: 14,
+    color: 'rgba(255,255,255,0.85)',
+    textAlign: 'center',
+    lineHeight: 20,
+    fontStyle: 'italic',
+  },
+  actions: { width: '100%', gap: 12, marginTop: 8 },
+  bigButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    borderRadius: 12,
+    paddingVertical: 16,
+    borderWidth: 2,
+    borderColor: '#FFFFFF',
+  },
+  bigButtonSolid: { backgroundColor: '#FFFFFF' },
+  bigButtonOutline: { backgroundColor: 'transparent' },
+  bigButtonText: { fontSize: 17, fontWeight: '800' },
 });

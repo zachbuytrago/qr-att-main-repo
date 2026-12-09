@@ -41,6 +41,8 @@ import { PROGRAM_OPTIONS, targetLabel } from '@/lib/programs';
 import { useRealtimeRefresh } from '@/lib/realtime';
 import { useRole } from '@/lib/role';
 import LiveCounts from '@/components/LiveCounts';
+import Badge from '@/components/ui/Badge';
+import type { Tone } from '@/constants/theme';
 import { useLiveCounts } from '@/lib/liveCounts';
 import { type RotatingQRSource, useRotatingQR } from '@/lib/useRotatingQR';
 
@@ -132,7 +134,7 @@ export default function TeacherScreen() {
       : null,
     qrNonce
   );
-  const live = useLiveCounts(qrModal ? qrModal.event : null);
+  const live = useLiveCounts(qrModal ? qrModal.event : null, { recent: true });
   const fullscreen =
     fullscreenQR === 'form'
       ? { qr: formQR, title: formSource?.title, code: formSource?.eventCode }
@@ -445,16 +447,10 @@ export default function TeacherScreen() {
                   <Text style={styles.eventMeta}>{formatShort(event.start_time)}</Text>
                 )}
               </View>
-              <View
-                style={[
-                  styles.statusBadge,
-                  { backgroundColor: STATE_COLOR[getEventState(event, now)] },
-                ]}
-              >
-                <Text style={styles.statusBadgeText}>
-                  {STATE_LABEL[getEventState(event, now)]}
-                </Text>
-              </View>
+              <Badge
+                label={STATE_LABEL[getEventState(event, now)]}
+                tone={STATE_TONE[getEventState(event, now)]}
+              />
             </View>
 
             <View style={styles.eventCardActions}>
@@ -977,7 +973,22 @@ export default function TeacherScreen() {
         payload={fullscreen?.qr.payload ?? null}
         title={fullscreen?.title}
         code={fullscreen?.code}
-        status={fullscreen ? qrStatusText(fullscreen.qr) : undefined}
+        subtitle={
+          fullscreenQR === 'modal' && qrModal ? `For: ${targetLabel(qrModal.event.target_programs)}` : undefined
+        }
+        secondsLeft={fullscreen && fullscreen.qr.payload ? fullscreen.qr.secondsLeft : undefined}
+        status={fullscreen && (fullscreen.qr.error || !fullscreen.qr.payload) ? qrStatusText(fullscreen.qr) : undefined}
+        live={
+          fullscreenQR === 'modal' && qrModal
+            ? {
+                counts: live.counts,
+                recent: live.recent,
+                error: live.error,
+                ended:
+                  getEventState(qrModal.event, now) === 'ended' || qrModal.event.status === 'closed',
+              }
+            : undefined
+        }
         onClose={() => setFullscreenQR(null)}
       />
     </ScrollView>
@@ -1004,18 +1015,18 @@ function PickerField({ value, icon, onPress }: PickerFieldProps) {
   );
 }
 
+const STATE_TONE: Record<EventState, Tone> = {
+  ongoing: 'open',
+  upcoming: 'info',
+  ended: 'closed',
+  closed: 'absent',
+};
+
 const STATE_LABEL: Record<EventState, string> = {
   ongoing: 'Open now',
   upcoming: 'Upcoming',
   ended: 'Ended',
   closed: 'Closed',
-};
-
-const STATE_COLOR: Record<EventState, string> = {
-  ongoing: '#2E7D5B',
-  upcoming: COLORS.primary,
-  ended: COLORS.textSecondary,
-  closed: COLORS.danger,
 };
 
 const styles = StyleSheet.create({

@@ -4,6 +4,8 @@ import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 
 import Ionicons from '@expo/vector-icons/Ionicons';
 
 import AnalyticsPanel from '@/components/AnalyticsPanel';
+import Badge from '@/components/ui/Badge';
+import type { Tone } from '@/constants/theme';
 import { COLORS } from '@/constants/colors';
 import KeyboardAvoid from '@/components/KeyboardAvoid';
 import {
@@ -43,18 +45,18 @@ const GROUP_LABELS: Record<string, string> = {
   none: 'Students without a program',
 };
 
+const STATE_TONE: Record<EventState, Tone> = {
+  ongoing: 'open',
+  upcoming: 'info',
+  ended: 'closed',
+  closed: 'absent',
+};
+
 const STATE_LABEL: Record<EventState, string> = {
   ongoing: 'Open now',
   upcoming: 'Upcoming',
   ended: 'Ended',
   closed: 'Closed',
-};
-
-const STATE_COLOR: Record<EventState, string> = {
-  ongoing: '#2E7D5B',
-  upcoming: COLORS.primary,
-  ended: COLORS.textSecondary,
-  closed: COLORS.danger,
 };
 
 export default function AdminScreen() {
@@ -670,9 +672,7 @@ export default function AdminScreen() {
                       {e.eventCode} · {e.attendeeCount} attendee{e.attendeeCount === 1 ? '' : 's'}
                     </Text>
                   </View>
-                  <View style={[styles.statePill, { backgroundColor: STATE_COLOR[state] }]}>
-                    <Text style={styles.statePillText}>{STATE_LABEL[state]}</Text>
-                  </View>
+                  <Badge label={STATE_LABEL[state]} tone={STATE_TONE[state]} />
                   <Pressable style={styles.deleteButton} onPress={() => handleDeleteEvent(e)} hitSlop={6}>
                     <Ionicons name="trash-outline" size={20} color={COLORS.danger} />
                   </Pressable>
