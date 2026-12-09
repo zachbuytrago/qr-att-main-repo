@@ -19,8 +19,9 @@ expo-env.d.ts
 # macOS
 .DS_Store
 
-# docs
-docs/
+# docs (older Part 1 notes stay local; hackathon docs are tracked)
+docs/*
+!docs/hackathon/
 
 # env
 .env
