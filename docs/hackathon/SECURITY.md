@@ -16,7 +16,10 @@
 | **Late detection can't be faked** | Time and status set by a trigger from the server clock, not the phone | `set_attendance_status` |
 | **Input validation** | App: email, password, student number, section length, required program/major. Database: check constraints (role, status, title length, time order, program foreign key, major rule, target programs) | `app/*`, §3 |
 | **Credentials** | Only the public anon key (in `.env`, git-ignored). No service-role key anywhere in the app or repo. Git history checked: no real keys were ever committed | `.gitignore`, `.env.example` |
-| **Demo data isolation** | Seed accounts have no password (can't sign in) and are clearly marked; one script removes them | `supabase/seed/` |
+| **Screenshot import blocked** | The scanner reads only the live camera; the gallery import was removed (the rotating QR is still the real defence) | `app/(tabs)/scan.tsx` |
+| **Privacy on the projector** | The live feed shows first name and last initial only; counts are aggregates | `lib/liveCounts.ts` |
+| **Smart checks stay on the phone** | Rule-based flags are computed from analytics the admin already loads; nothing is sent to an AI service | `lib/smartChecks.ts` |
+| **Demo data isolation** | Seed accounts have no password (can't sign in) and are clearly marked; one script removes them | `supabase/seed/` (`demo-seed.sql`, `demo-seed-flags.sql`, `remove-demo-seed.sql`) |
 
 ## What we tested
 See [TESTING.md](TESTING.md): 24 automated database checks cover the rules above, including attempts to break them (wrong role, old tokens, reading secrets, changing your own program/role/approval).
