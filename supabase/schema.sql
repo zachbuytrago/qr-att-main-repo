@@ -835,6 +835,24 @@ begin
   end loop;
 end $$;
 
+-- ------------------------------------------------------------
+-- 9. TABLE ACCESS (Data API grants)
+-- Newer Supabase projects do not give new tables to the app roles
+-- automatically, so the app got "permission denied". Every table has Row
+-- Level Security on and the policies in section 6 decide which rows a user
+-- can see or change; these grants only let the request reach those policies.
+-- event_secrets has no policy, so signed-in users still read zero rows.
+-- ------------------------------------------------------------
+grant select on public.programs to anon;   -- sign-up screen lists programs before login
+grant select, insert, update, delete
+  on public.programs, public.profiles, public.events,
+     public.attendance, public.event_secrets
+  to authenticated;
+grant all
+  on public.programs, public.profiles, public.events,
+     public.attendance, public.event_secrets
+  to service_role;
+
 -- ============================================================
 -- END OF SCHEMA
 -- ============================================================
