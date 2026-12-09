@@ -89,6 +89,25 @@ export async function getAttendanceHistory(
   }));
 }
 
+export type UniformResult = 'compliant' | 'noncompliant';
+export type CheckinMethod = 'qr' | 'rfid';
+
+/** Teacher: mark a student's uniform by hand (they must already be checked in). */
+export async function setUniformManual(
+  eventId: string,
+  studentId: string,
+  result: UniformResult
+): Promise<{ ok: boolean; message: string }> {
+  const { data, error } = await supabase.rpc('set_uniform_manual', {
+    p_event_id: eventId,
+    p_student_id: studentId,
+    p_result: result,
+  });
+  if (error || !data) return { ok: false, message: 'Could not save. Check your connection.' };
+  const res = data as { ok: boolean; message?: string };
+  return { ok: !!res.ok, message: res.message ?? (res.ok ? 'Saved.' : 'Could not save.') };
+}
+
 /* ------------------------------------------------------------------ */
 /* Teacher: my events + who attended                                   */
 /* ------------------------------------------------------------------ */
@@ -111,6 +130,10 @@ export type TeacherEventAttendance = {
     studentName: string | null;
     scannedAt: string;
     status: AttendanceStatus;
+    /** How they checked in: phone QR or RFID card at the kiosk. */
+    method: CheckinMethod;
+    /** Latest uniform result for this event, or null = not checked. */
+    uniform: UniformResult | null;
   }[];
 };
 
@@ -142,12 +165,24 @@ export async function getTeacherEventAttendance(
 
   const { data: attendance, error: attError } = await supabase
     .from('attendance')
-    .select('student_id, scanned_at, event_id, status')
+    .select('student_id, scanned_at, event_id, status, method')
     .in('event_id', eventIds)
     .order('scanned_at', { ascending: false });
 
   if (attError) throw new Error(attError.message);
   if (!attendance) return [];
+
+  // Latest uniform result per student per event (rows come newest first).
+  const uniform = new Map<string, UniformResult>();
+  const { data: checks } = await supabase
+    .from('uniform_checks')
+    .select('student_id, event_id, result, created_at')
+    .in('event_id', eventIds)
+    .order('created_at', { ascending: false });
+  (checks ?? []).forEach((c: any) => {
+    const key = `${c.event_id}:${c.student_id}`;
+    if (!uniform.has(key)) uniform.set(key, c.result === 'compliant' ? 'compliant' : 'noncompliant');
+  });
 
   const studentIds = Array.from(new Set(attendance.map((a: any) => a.student_id as string)));
   const names: Record<string, string> = {};
@@ -180,6 +215,8 @@ export async function getTeacherEventAttendance(
         studentName: names[a.student_id] ?? null,
         scannedAt: a.scanned_at,
         status: (a.status === 'late' ? 'late' : 'present') as AttendanceStatus,
+        method: (a.method === 'rfid' ? 'rfid' : 'qr') as CheckinMethod,
+        uniform: uniform.get(`${e.id}:${a.student_id}`) ?? null,
       })),
     };
   });
