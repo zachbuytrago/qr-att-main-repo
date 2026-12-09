@@ -23,6 +23,12 @@ import {
   type AdminStats,
   type AdminUser,
 } from '@/lib/admin';
+import {
+  cancelCardEnrollment,
+  getCardStudentIds,
+  removeCard,
+  startCardEnrollment,
+} from '@/lib/cards';
 import { getEventState, type EventState } from '@/lib/events';
 import { useRealtimeRefresh } from '@/lib/realtime';
 import { useRole } from '@/lib/role';
@@ -81,6 +87,12 @@ export default function AdminScreen() {
   const [limit, setLimit] = useState(PAGE_SIZE);
   const [expandedUserId, setExpandedUserId] = useState<string | null>(null);
 
+  // RFID cards: who has one, and the registration window that is open right now.
+  const [cardIds, setCardIds] = useState<Set<string>>(new Set());
+  const [enroll, setEnroll] = useState<{ studentId: string; expiresAt: number } | null>(null);
+  const [cardBusyId, setCardBusyId] = useState<string | null>(null);
+  const [enrollLeft, setEnrollLeft] = useState(0);
+
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 30000);
@@ -89,12 +101,14 @@ export default function AdminScreen() {
 
   const load = useCallback(async () => {
     try {
-      const [s, u, e, a] = await Promise.all([
+      const [s, u, e, a, cards] = await Promise.all([
         getStats(),
         getAllUsers(),
         getAllEvents(),
         getAllAttendance(500),
+        getCardStudentIds(),
       ]);
+      setCardIds(cards);
       setStats(s);
       setUsers(u);
       setEvents(e);
@@ -114,7 +128,35 @@ export default function AdminScreen() {
     }, [role, load])
   );
 
-  useRealtimeRefresh('admin', ['attendance', 'events', 'profiles'], load, role === 'admin');
+  useRealtimeRefresh(
+    'admin',
+    ['attendance', 'events', 'profiles', 'student_cards'],
+    load,
+    role === 'admin'
+  );
+
+  // While a registration window is open: count down, and check every 2 s whether the card was tapped.
+  useEffect(() => {
+    if (!enroll) return;
+    const tick = () => setEnrollLeft(Math.max(0, Math.ceil((enroll.expiresAt - Date.now()) / 1000)));
+    tick();
+    const clock = setInterval(tick, 500);
+    const poll = setInterval(async () => {
+      const cards = await getCardStudentIds();
+      if (cards.has(enroll.studentId)) {
+        setCardIds(cards);
+        setEnroll(null);
+        Alert.alert('Card registered', 'The student can now tap their ID card at the kiosk.');
+      } else if (Date.now() > enroll.expiresAt + 1500) {
+        setEnroll(null);
+        Alert.alert('Registration timed out', 'No card was tapped. Tap "Register card" to try again.');
+      }
+    }, 2000);
+    return () => {
+      clearInterval(clock);
+      clearInterval(poll);
+    };
+  }, [enroll]);
 
   const userById = useMemo(() => new Map(users.map((u) => [u.id, u])), [users]);
   const eventById = useMemo(() => new Map(events.map((e) => [e.id, e])), [events]);
@@ -230,6 +272,51 @@ export default function AdminScreen() {
     }
     setUsers((prev) =>
       prev.map((u) => (u.id === userId ? { ...u, approval_status: status } : u))
+    );
+  };
+
+  const handleRegisterCard = async (userId: string) => {
+    setCardBusyId(userId);
+    const res = await startCardEnrollment(userId);
+    setCardBusyId(null);
+    if (!res.ok) {
+      Alert.alert('Register card', res.message);
+      return;
+    }
+    const expires = res.expiresAt ? new Date(res.expiresAt).getTime() : Date.now() + 30000;
+    setEnroll({ studentId: userId, expiresAt: expires });
+  };
+
+  const handleCancelEnroll = async () => {
+    setEnroll(null);
+    await cancelCardEnrollment();
+  };
+
+  const handleRemoveCard = (u: AdminUser) => {
+    Alert.alert(
+      'Remove card?',
+      `${u.full_name || u.email} will no longer be able to check in with their ID card.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Remove',
+          style: 'destructive',
+          onPress: async () => {
+            setCardBusyId(u.id);
+            const res = await removeCard(u.id);
+            setCardBusyId(null);
+            if (!res.ok) {
+              Alert.alert('Error', res.message);
+              return;
+            }
+            setCardIds((prev) => {
+              const next = new Set(prev);
+              next.delete(u.id);
+              return next;
+            });
+          },
+        },
+      ]
     );
   };
 
@@ -420,6 +507,9 @@ export default function AdminScreen() {
               {u.program ? ` · ${programLabel(u.program, u.major)}` : ''}
             </Text>
           </View>
+          {u.role === 'student' && cardIds.has(u.id) && (
+            <Ionicons name="card" size={16} color={COLORS.primary} style={styles.cardIcon} />
+          )}
           {u.approval_status !== 'approved' && (
             <View style={[styles.rolePill, styles.pendingPill]}>
               <Text style={[styles.rolePillText, styles.pendingPillText]}>
@@ -461,6 +551,49 @@ export default function AdminScreen() {
               >
                 <Text style={[styles.roleChipText, { color: COLORS.danger }]}>Reject</Text>
               </Pressable>
+            )}
+          </View>
+        )}
+
+        {open && u.role === 'student' && (
+          <View style={styles.cardBox}>
+            <Text style={styles.cardTitle}>
+              ID card: {cardIds.has(u.id) ? 'registered' : 'not registered'}
+            </Text>
+            {enroll?.studentId === u.id ? (
+              <>
+                <Text style={styles.cardWait}>
+                  Tap the card on the kiosk reader now... {enrollLeft}s
+                </Text>
+                <Pressable style={styles.roleChip} onPress={handleCancelEnroll}>
+                  <Text style={styles.roleChipText}>Cancel</Text>
+                </Pressable>
+              </>
+            ) : (
+              <View style={styles.cardActions}>
+                <Pressable
+                  style={[styles.roleChip, styles.roleChipActive]}
+                  onPress={() => handleRegisterCard(u.id)}
+                  disabled={cardBusyId === u.id || !!enroll}
+                >
+                  <Text style={[styles.roleChipText, styles.roleChipTextActive]}>
+                    {cardBusyId === u.id
+                      ? '...'
+                      : cardIds.has(u.id)
+                      ? 'Replace card'
+                      : 'Register card'}
+                  </Text>
+                </Pressable>
+                {cardIds.has(u.id) && (
+                  <Pressable
+                    style={styles.roleChip}
+                    onPress={() => handleRemoveCard(u)}
+                    disabled={cardBusyId === u.id}
+                  >
+                    <Text style={[styles.roleChipText, { color: COLORS.danger }]}>Remove card</Text>
+                  </Pressable>
+                )}
+              </View>
             )}
           </View>
         )}

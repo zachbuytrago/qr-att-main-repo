@@ -25,14 +25,18 @@ import KeyboardAvoid from '@/components/KeyboardAvoid';
 import { getAllUsers } from '@/lib/admin';
 import { useAuth } from '@/lib/auth';
 import {
+  CHECKIN_MODE_LABEL,
   createEvent,
   getAllEventsForAdmin,
   getEventByCode,
   getEventsByTeacher,
   getEventState,
+  getKioskEventId,
   rotateEventSecret,
   setEventStatus,
+  setKioskEvent,
   updateEvent,
+  type CheckinMode,
   type CloudEvent,
   type EventState,
 } from '@/lib/events';
@@ -107,6 +111,11 @@ export default function TeacherScreen() {
   const [description, setDescription] = useState('');
   // Empty = all programs can attend.
   const [targetPrograms, setTargetPrograms] = useState<string[]>([]);
+  // How students may check in: QR on their phone, the RFID kiosk, or both.
+  const [checkinMode, setCheckinMode] = useState<CheckinMode>('both');
+  // The event the RFID kiosk currently counts card taps for (null = none).
+  const [kioskEventId, setKioskEventId] = useState<string | null>(null);
+  const [kioskBusyId, setKioskBusyId] = useState<string | null>(null);
   const [startDate, setStartDate] = useState(() => new Date());
   const [endDate, setEndDate] = useState(
     () => new Date(Date.now() + 60 * 60 * 1000)
@@ -197,6 +206,7 @@ export default function TeacherScreen() {
   }, []);
 
   const refreshEvents = useCallback(() => {
+    getKioskEventId().then(setKioskEventId);
     loadMyEvents();
     if (role === 'admin') loadAllEvents();
   }, [loadMyEvents, loadAllEvents, role]);
@@ -211,7 +221,7 @@ export default function TeacherScreen() {
 
   useRealtimeRefresh(
     'teacher-events',
-    ['events'],
+    ['events', 'gate_settings'],
     refreshEvents,
     role === 'teacher' || role === 'admin'
   );
@@ -265,6 +275,7 @@ export default function TeacherScreen() {
     setGraceMinutes('15');
     setDescription('');
     setTargetPrograms([]);
+    setCheckinMode('both');
     setStartDate(new Date());
     setEndDate(new Date(Date.now() + 60 * 60 * 1000));
     setFormSource(null);
@@ -281,6 +292,7 @@ export default function TeacherScreen() {
     setGraceMinutes(String(event.grace_minutes ?? 15));
     setDescription(event.description ?? '');
     setTargetPrograms(event.target_programs ?? []);
+    setCheckinMode(event.checkin_mode ?? 'both');
     setStartDate(event.start_time ? new Date(event.start_time) : new Date());
     setEndDate(
       event.end_time ? new Date(event.end_time) : new Date(Date.now() + 60 * 60 * 1000)
@@ -368,6 +380,7 @@ export default function TeacherScreen() {
         description: event.description,
         graceMinutes: grace,
         targetPrograms,
+        checkinMode,
       }).then(({ error }) => {
         if (error) {
           setMessage(`Could not update the event: ${error}`);
@@ -380,7 +393,7 @@ export default function TeacherScreen() {
       return;
     }
 
-    createEvent({ ...event, graceMinutes: grace, targetPrograms }).then(({ error }) => {
+    createEvent({ ...event, graceMinutes: grace, targetPrograms, checkinMode }).then(({ error }) => {
       if (error) {
         setMessage(`Could not save the event: ${error}`);
         return;
@@ -428,6 +441,19 @@ export default function TeacherScreen() {
     );
   };
 
+  /** Point the RFID kiosk at this event, or release it if it already is. */
+  const handleToggleKiosk = async (event: CloudEvent) => {
+    const release = kioskEventId === event.id;
+    setKioskBusyId(event.id);
+    const res = await setKioskEvent(release ? null : event.id);
+    setKioskBusyId(null);
+    if (!res.ok) {
+      Alert.alert(res.code === 'kiosk_busy' ? 'Kiosk in use' : 'Kiosk', res.message);
+      return;
+    }
+    setKioskEventId(release ? null : event.id);
+  };
+
   const creatorName = (id: string | null) => (id ? creatorNames[id] ?? 'Unknown user' : 'Unknown user');
 
   const renderEventCard = (event: CloudEvent, from: 'list' | 'all') => (
@@ -437,6 +463,10 @@ export default function TeacherScreen() {
                 <Text style={styles.eventCardTitle}>{event.title}</Text>
                 <Text style={styles.eventMeta}>{event.event_code}</Text>
                 <Text style={styles.eventMeta}>For: {targetLabel(event.target_programs)}</Text>
+                <Text style={styles.eventMeta}>
+                  Check-in: {CHECKIN_MODE_LABEL[event.checkin_mode ?? 'both']}
+                  {kioskEventId === event.id ? '  ·  Kiosk is on this event' : ''}
+                </Text>
                 {from === 'all' && (
                   <Text style={styles.eventMeta}>
                     By {event.created_by === user?.id ? 'you' : creatorName(event.created_by)}
@@ -462,6 +492,34 @@ export default function TeacherScreen() {
                 <Ionicons name="qr-code-outline" size={16} color={COLORS.primary} />
                 <Text style={styles.smallButtonText}>QR</Text>
               </Pressable>
+              {(event.checkin_mode ?? 'both') !== 'qr' && event.status === 'open' && (
+                <Pressable
+                  style={[
+                    styles.smallButton,
+                    kioskEventId === event.id && styles.smallButtonOn,
+                  ]}
+                  onPress={() => handleToggleKiosk(event)}
+                  disabled={kioskBusyId === event.id}
+                >
+                  <Ionicons
+                    name="card-outline"
+                    size={16}
+                    color={kioskEventId === event.id ? '#FFFFFF' : COLORS.primary}
+                  />
+                  <Text
+                    style={[
+                      styles.smallButtonText,
+                      kioskEventId === event.id && { color: '#FFFFFF' },
+                    ]}
+                  >
+                    {kioskBusyId === event.id
+                      ? '...'
+                      : kioskEventId === event.id
+                      ? 'Kiosk on'
+                      : 'Use kiosk'}
+                  </Text>
+                </Pressable>
+              )}
               <Pressable style={styles.smallButton} onPress={() => startEditing(event, from)}>
                 <Ionicons name="create-outline" size={16} color={COLORS.primary} />
                 <Text style={styles.smallButtonText}>Edit</Text>
@@ -713,6 +771,30 @@ export default function TeacherScreen() {
         {targetPrograms.length === 0
           ? 'Every student can scan this event.'
           : `Only ${targetLabel(targetPrograms)} students can scan. Others see "This event is only for ${targetLabel(targetPrograms)} students."`}
+      </Text>
+
+      <Text style={styles.label}>Check-in Method</Text>
+      <View style={styles.modeRow}>
+        {(['both', 'qr', 'kiosk'] as CheckinMode[]).map((mode) => (
+          <Pressable
+            key={mode}
+            style={[styles.modeChip, checkinMode === mode && styles.modeChipActive]}
+            onPress={() => setCheckinMode(mode)}
+            accessibilityRole="button"
+            accessibilityState={{ selected: checkinMode === mode }}
+          >
+            <Text style={[styles.modeChipText, checkinMode === mode && styles.modeChipTextActive]}>
+              {CHECKIN_MODE_LABEL[mode]}
+            </Text>
+          </Pressable>
+        ))}
+      </View>
+      <Text style={styles.hint}>
+        {checkinMode === 'both'
+          ? 'Students can scan the QR on their phone or tap their ID card at the kiosk.'
+          : checkinMode === 'qr'
+          ? 'Phone QR only. Card taps at the kiosk will not count for this event.'
+          : 'Kiosk only. QR scans are refused with "Check in at the kiosk". Tap "Use kiosk" on the event to start.'}
       </Text>
 
       <Text style={styles.label}>Venue</Text>
@@ -1361,6 +1443,35 @@ const styles = StyleSheet.create({
     borderColor: COLORS.border,
     paddingHorizontal: 12,
     paddingVertical: 8,
+  },
+  smallButtonOn: {
+    backgroundColor: COLORS.primary,
+    borderColor: COLORS.primary,
+  },
+  modeRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  modeChip: {
+    flex: 1,
+    backgroundColor: COLORS.card,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    paddingVertical: 10,
+    alignItems: 'center',
+  },
+  modeChipActive: {
+    backgroundColor: COLORS.primary,
+    borderColor: COLORS.primary,
+  },
+  modeChipText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: COLORS.textSecondary,
+  },
+  modeChipTextActive: {
+    color: '#FFFFFF',
   },
   smallButtonText: {
     fontSize: 13,
