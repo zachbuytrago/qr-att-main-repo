@@ -9,9 +9,40 @@ type Props = {
   error?: string | null;
   /** Once the event is over, "missing" students are really absent. */
   ended: boolean;
+  /** 'projector' = big numbers on a dark background (fullscreen QR). */
+  variant?: 'light' | 'projector';
 };
 
-function Tile({ label, value, color }: { label: string; value: number | string; color: string }) {
+type TileColors = { expected: string; present: string; late: string; missing: string };
+
+const LIGHT: TileColors = {
+  expected: COLORS.textPrimary,
+  present: '#2E7D32',
+  late: '#E08A00',
+  missing: COLORS.danger,
+};
+
+// Lighter shades so the numbers stay readable on a black projector screen.
+const DARK: TileColors = {
+  expected: '#FFFFFF',
+  present: '#66BB6A',
+  late: '#FFB74D',
+  missing: '#EF5350',
+};
+
+function Tile({
+  label,
+  value,
+  color,
+  big,
+  labelColor,
+}: {
+  label: string;
+  value: number | string;
+  color: string;
+  big: boolean;
+  labelColor: string;
+}) {
   const scale = useRef(new Animated.Value(1)).current;
   const first = useRef(true);
 
@@ -22,34 +53,45 @@ function Tile({ label, value, color }: { label: string; value: number | string; 
       return;
     }
     Animated.sequence([
-      Animated.timing(scale, { toValue: 1.15, duration: 120, useNativeDriver: true }),
+      Animated.timing(scale, { toValue: 1.2, duration: 120, useNativeDriver: true }),
       Animated.timing(scale, { toValue: 1, duration: 160, useNativeDriver: true }),
     ]).start();
   }, [value, scale]);
 
   return (
     <View style={styles.tile}>
-      <Animated.Text style={[styles.value, { color, transform: [{ scale }] }]}>
+      <Animated.Text
+        style={[big ? styles.valueBig : styles.value, { color, transform: [{ scale }] }]}
+      >
         {value}
       </Animated.Text>
-      <Text style={styles.label}>{label}</Text>
+      <Text style={[big ? styles.labelBig : styles.label, { color: labelColor }]}>{label}</Text>
     </View>
   );
 }
 
-export default function LiveCounts({ counts, error, ended }: Props) {
+export default function LiveCounts({ counts, error, ended, variant = 'light' }: Props) {
+  const big = variant === 'projector';
+  const colors = big ? DARK : LIGHT;
+  const labelColor = big ? '#CCCCCC' : COLORS.textSecondary;
+
   if (error) return <Text style={styles.error}>{error}</Text>;
 
   const dash = '–';
   return (
-    <View style={styles.row} accessibilityLabel="Live attendance counts">
-      <Tile label="Expected" value={counts ? counts.expected : dash} color={COLORS.textPrimary} />
-      <Tile label="Present" value={counts ? counts.present : dash} color="#2E7D32" />
-      <Tile label="Late" value={counts ? counts.late : dash} color="#E08A00" />
+    <View
+      style={[styles.row, big && styles.rowBig]}
+      accessibilityLabel="Live attendance counts"
+    >
+      <Tile big={big} labelColor={labelColor} label="Expected" value={counts ? counts.expected : dash} color={colors.expected} />
+      <Tile big={big} labelColor={labelColor} label="Present" value={counts ? counts.present : dash} color={colors.present} />
+      <Tile big={big} labelColor={labelColor} label="Late" value={counts ? counts.late : dash} color={colors.late} />
       <Tile
+        big={big}
+        labelColor={labelColor}
         label={ended ? 'Absent' : 'Missing'}
         value={counts ? counts.missing : dash}
-        color={COLORS.danger}
+        color={colors.missing}
       />
     </View>
   );
@@ -65,8 +107,16 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     paddingVertical: 8,
   },
+  rowBig: {
+    backgroundColor: 'rgba(255,255,255,0.08)',
+    borderRadius: 16,
+    paddingVertical: 14,
+    marginTop: 0,
+  },
   tile: { flex: 1, alignItems: 'center' },
   value: { fontSize: 22, fontWeight: '800' },
-  label: { fontSize: 11, color: COLORS.textSecondary, marginTop: 2 },
+  valueBig: { fontSize: 44, fontWeight: '800' },
+  label: { fontSize: 11, marginTop: 2 },
+  labelBig: { fontSize: 14, marginTop: 2 },
   error: { fontSize: 12, color: COLORS.danger, marginTop: 8, textAlign: 'center' },
 });

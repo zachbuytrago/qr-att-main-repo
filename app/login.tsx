@@ -3,7 +3,6 @@ import { useState } from 'react';
 import {
   StyleSheet,
   Text,
-  TextInput,
   View,
   KeyboardAvoidingView,
   ScrollView,
@@ -17,6 +16,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import AppButton from '@/components/AppButton';
 import Header from '@/components/Header';
 import PasswordInput from '@/components/PasswordInput';
+import TextField from '@/components/TextField';
+import ErrorBanner from '@/components/ui/ErrorBanner';
+import FadeIn from '@/components/ui/FadeIn';
 import { COLORS } from '@/constants/colors';
 import { signIn } from '@/lib/auth';
 import { validateEmail } from '@/lib/validation';
@@ -88,18 +90,19 @@ export default function LoginScreen() {
               <Header title="ZIB QR Attendance" />
             </View>
 
+            <FadeIn>
             <Text style={styles.title}>Welcome Back</Text>
             <Text style={styles.subtitle}>Sign in to record your attendance</Text>
 
             <View style={styles.form}>
-              <Text style={styles.label}>Email</Text>
-              <TextInput
-                style={styles.input}
+              <TextField
+                label="Email"
+                icon="mail-outline"
                 value={email}
                 onChangeText={setEmail}
                 placeholder="your.email@school.edu"
-                placeholderTextColor={COLORS.textSecondary}
                 autoCapitalize="none"
+                autoCorrect={false}
                 keyboardType="email-address"
                 editable={!loading}
               />
@@ -116,12 +119,7 @@ export default function LoginScreen() {
                 Forgot password?
               </Link>
 
-              {error && (
-                <View style={styles.errorBox}>
-                  <Ionicons name="alert-circle" size={18} color={COLORS.danger} />
-                  <Text style={styles.error}>{error}</Text>
-                </View>
-              )}
+              {error && <ErrorBanner message={error} />}
 
               <View style={styles.actions}>
                 {loading ? (
@@ -140,6 +138,7 @@ export default function LoginScreen() {
             <Link href="/register" style={styles.link}>
               Don't have an account? Sign Up
             </Link>
+            </FadeIn>
           </ScrollView>
         </TouchableWithoutFeedback>
       </KeyboardAvoidingView>

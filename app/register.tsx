@@ -3,7 +3,6 @@ import {
   Pressable,
   StyleSheet,
   Text,
-  TextInput,
   View,
   KeyboardAvoidingView,
   ScrollView,
@@ -11,6 +10,7 @@ import {
   TouchableWithoutFeedback,
   Keyboard,
 } from 'react-native';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { Link, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -19,6 +19,9 @@ import ChipPicker from '@/components/ChipPicker';
 import Header from '@/components/Header';
 import PasswordInput from '@/components/PasswordInput';
 import PasswordRequirements from '@/components/PasswordRequirements';
+import TextField from '@/components/TextField';
+import ErrorBanner from '@/components/ui/ErrorBanner';
+import FadeIn from '@/components/ui/FadeIn';
 import { COLORS } from '@/constants/colors';
 import { signUp } from '@/lib/auth';
 import { MAJOR_OPTIONS, needsMajor, programName, PROGRAM_OPTIONS } from '@/lib/programs';
@@ -116,11 +119,13 @@ export default function RegisterScreen() {
               <Header title="ZIB QR Attendance" />
             </View>
 
+            <FadeIn>
             <Text style={styles.title}>Create Account</Text>
             <Text style={styles.subtitle}>Register to start recording attendance</Text>
 
             {success ? (
               <View style={styles.successContainer}>
+                <Ionicons name="mail-open-outline" size={44} color={COLORS.primary} />
                 <Text style={styles.successTitle}>Check your email!</Text>
                 <Text style={styles.successText}>
                   We sent a confirmation link to {email}. Click the link to verify your
@@ -132,13 +137,12 @@ export default function RegisterScreen() {
               </View>
             ) : (
               <View style={styles.form}>
-                <Text style={styles.label}>Full Name</Text>
-                <TextInput
-                  style={styles.input}
+                <TextField
+                  label="Full Name"
+                  icon="person-outline"
                   value={fullName}
                   onChangeText={setFullName}
                   placeholder="e.g. Juan Dela Cruz"
-                  placeholderTextColor={COLORS.textSecondary}
                   autoCapitalize="words"
                   editable={!loading}
                 />
@@ -154,6 +158,11 @@ export default function RegisterScreen() {
                       accessibilityRole="radio"
                       accessibilityState={{ selected: role === r }}
                     >
+                      <Ionicons
+                        name={r === 'student' ? 'school-outline' : 'easel-outline'}
+                        size={20}
+                        color={role === r ? COLORS.primary : COLORS.textSecondary}
+                      />
                       <Text style={[styles.roleChipText, role === r && styles.roleChipTextActive]}>
                         {r === 'student' ? 'Student' : 'Teacher'}
                       </Text>
@@ -198,14 +207,14 @@ export default function RegisterScreen() {
                   </Text>
                 )}
 
-                <Text style={styles.label}>Email</Text>
-                <TextInput
-                  style={styles.input}
+                <TextField
+                  label="Email"
+                  icon="mail-outline"
                   value={email}
                   onChangeText={setEmail}
                   placeholder="your.email@school.edu"
-                  placeholderTextColor={COLORS.textSecondary}
                   autoCapitalize="none"
+                  autoCorrect={false}
                   keyboardType="email-address"
                   editable={!loading}
                 />
@@ -228,7 +237,7 @@ export default function RegisterScreen() {
                   editable={!loading}
                 />
 
-                {error && <Text style={styles.error}>{error}</Text>}
+                {error && <ErrorBanner message={error} />}
 
                 <View style={styles.actions}></View>
                 {loading ? (
@@ -249,6 +258,7 @@ export default function RegisterScreen() {
                 Already have an account? Sign In
               </Link>
             )}
+            </FadeIn>
           </ScrollView>
         </TouchableWithoutFeedback>
       </KeyboardAvoidingView>
@@ -321,8 +331,11 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     borderWidth: 1,
     borderColor: COLORS.border,
-    paddingVertical: 12,
+    paddingVertical: 14,
+    flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
   },
   roleChipActive: {
     backgroundColor: COLORS.primary + '14',
@@ -357,6 +370,7 @@ const styles = StyleSheet.create({
   },
   successContainer: {
     alignItems: 'center',
+    gap: 8,
     marginBottom: 24,
     padding: 20,
     backgroundColor: COLORS.card,
@@ -377,4 +391,4 @@ const styles = StyleSheet.create({
     lineHeight: 20,
     marginBottom: 16,
   },
-});
+});

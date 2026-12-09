@@ -18,6 +18,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { COLORS } from '@/constants/colors';
 import KeyboardAvoid from '@/components/KeyboardAvoid';
 import Badge from '@/components/ui/Badge';
+import type { Tone } from '@/constants/theme';
 import EmptyState from '@/components/ui/EmptyState';
 import FadeIn from '@/components/ui/FadeIn';
 import StatCard from '@/components/ui/StatCard';
@@ -387,9 +388,7 @@ export default function HistoryScreen() {
                         </Text>
                       </View>
                       <View style={styles.evRight}>
-                        <View style={[styles.evPill, { backgroundColor: STATE_COLOR[state] }]}>
-                          <Text style={styles.evPillText}>{STATE_LABEL[state]}</Text>
-                        </View>
+                        <Badge label={STATE_LABEL[state]} tone={STATE_TONE[state]} />
                         <View style={styles.evCount}>
                           <Ionicons name="people-outline" size={14} color={COLORS.primary} />
                           <Text style={styles.evCountText}>{item.attendeeCount}</Text>
@@ -435,9 +434,7 @@ export default function HistoryScreen() {
                     {selected.title}
                   </Text>
                   <View style={styles.shMetaRow}>
-                    <View style={[styles.evPill, { backgroundColor: STATE_COLOR[selectedState] }]}>
-                      <Text style={styles.evPillText}>{STATE_LABEL[selectedState]}</Text>
-                    </View>
+                    <Badge label={STATE_LABEL[selectedState]} tone={STATE_TONE[selectedState]} />
                     <Text style={styles.evMeta}>Code {selected.eventCode}</Text>
                   </View>
                   {selected.startTime && (
@@ -543,20 +540,10 @@ export default function HistoryScreen() {
                       </Text>
                       <Text style={styles.evMeta}>{r.meta}</Text>
                     </View>
-                    <View
-                      style={[
-                        styles.evPill,
-                        r.kind === 'late'
-                          ? styles.pillLate
-                          : r.kind === 'absent'
-                          ? styles.pillAbsent
-                          : styles.pillPresent,
-                      ]}
-                    >
-                      <Text style={styles.evPillText}>
-                        {r.kind === 'late' ? 'Late' : r.kind === 'absent' ? absentLabel : 'Present'}
-                      </Text>
-                    </View>
+                    <Badge
+                      label={r.kind === 'late' ? 'Late' : r.kind === 'absent' ? absentLabel : 'Present'}
+                      tone={r.kind === 'late' ? 'late' : r.kind === 'absent' ? 'absent' : 'present'}
+                    />
                   </View>
                 )}
               />
@@ -688,18 +675,18 @@ export default function HistoryScreen() {
 
 const PAGE_SIZE = 15;
 
+const STATE_TONE: Record<EventState, Tone> = {
+  ongoing: 'open',
+  upcoming: 'info',
+  ended: 'closed',
+  closed: 'absent',
+};
+
 const STATE_LABEL: Record<EventState, string> = {
   ongoing: 'Open now',
   upcoming: 'Upcoming',
   ended: 'Ended',
   closed: 'Closed',
-};
-
-const STATE_COLOR: Record<EventState, string> = {
-  ongoing: '#2E7D5B',
-  upcoming: COLORS.primary,
-  ended: COLORS.textSecondary,
-  closed: COLORS.danger,
 };
 
 function toCloud(e: TeacherEventAttendance) {
