@@ -108,7 +108,7 @@ export default function ForgotPasswordScreen() {
             showsVerticalScrollIndicator={false}
           >
             <View style={styles.headerContainer}>
-              <Header title="ZIB QR Attendance" />
+              <Header title="Smart QR Campus Attendance" />
             </View>
 
             <Text style={styles.title}>
