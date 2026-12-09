@@ -26,13 +26,22 @@ import { useRealtimeRefresh } from '@/lib/realtime';
 import { useRole } from '@/lib/role';
 import type { ApprovalStatus, Role } from '@/lib/profiles';
 import { formatDateTime12 } from '@/lib/format';
-import { programLabel } from '@/lib/programs';
+import { PROGRAMS, programLabel } from '@/lib/programs';
 
 const ROLES: Role[] = ['student', 'teacher', 'admin'];
 
 type Tab = 'users' | 'events' | 'records' | 'analytics';
 
 const PAGE_SIZE = 15;
+
+/** Users are grouped so admins open one group instead of scrolling everyone. */
+type UserGroup = { key: string; label: string; items: AdminUser[] };
+
+const GROUP_LABELS: Record<string, string> = {
+  pending: 'Pending approval',
+  staff: 'Teachers & admins',
+  none: 'Students without a program',
+};
 
 const STATE_LABEL: Record<EventState, string> = {
   ongoing: 'Open now',
@@ -61,7 +70,10 @@ export default function AdminScreen() {
 
   const [tab, setTab] = useState<Tab>('users');
   const [query, setQuery] = useState('');
-  const [userFilter, setUserFilter] = useState<'all' | Role>('all');
+  const [userFilter, setUserFilter] = useState<'all' | Role | 'pending'>('all');
+  const [programFilter, setProgramFilter] = useState<string>('all');
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
+  const [groupLimits, setGroupLimits] = useState<Record<string, number>>({});
   const [eventFilter, setEventFilter] = useState<'all' | EventState>('all');
   const [recordFilter, setRecordFilter] = useState<'all' | 'present' | 'late'>('all');
   const [limit, setLimit] = useState(PAGE_SIZE);
@@ -111,11 +123,45 @@ export default function AdminScreen() {
     () =>
       users.filter(
         (u) =>
-          (userFilter === 'all' || u.role === userFilter) &&
+          (userFilter === 'all' ||
+            (userFilter === 'pending' ? u.approval_status === 'pending' : u.role === userFilter)) &&
+          (programFilter === 'all' ||
+            (programFilter === 'none'
+              ? u.role === 'student' && !u.program
+              : u.program === programFilter)) &&
           (!q || `${u.full_name ?? ''} ${u.email}`.toLowerCase().includes(q))
       ),
-    [users, userFilter, q]
+    [users, userFilter, programFilter, q]
   );
+
+  const pendingCount = useMemo(
+    () => users.filter((u) => u.approval_status === 'pending').length,
+    [users]
+  );
+
+  // Pending first, then staff, then one group per program, then no program.
+  const userGroups = useMemo<UserGroup[]>(() => {
+    const byKey = new Map<string, AdminUser[]>();
+    filteredUsers.forEach((u) => {
+      const key =
+        u.approval_status === 'pending'
+          ? 'pending'
+          : u.role !== 'student'
+          ? 'staff'
+          : u.program ?? 'none';
+      if (!byKey.has(key)) byKey.set(key, []);
+      byKey.get(key)!.push(u);
+    });
+    const order = ['pending', 'staff', ...PROGRAMS.map((pr) => pr.code as string), 'none'];
+    const keys = [...order.filter((k) => byKey.has(k)), ...[...byKey.keys()].filter((k) => !order.includes(k))];
+    return keys.map((key) => ({
+      key,
+      label:
+        GROUP_LABELS[key] ??
+        `${key} · ${PROGRAMS.find((pr) => pr.code === key)?.name ?? 'Students'}`,
+      items: byKey.get(key)!,
+    }));
+  }, [filteredUsers]);
 
   const filteredEvents = useMemo(
     () =>
@@ -149,12 +195,14 @@ export default function AdminScreen() {
     setTab(next);
     setQuery('');
     setLimit(PAGE_SIZE);
+    setGroupLimits({});
     setExpandedUserId(null);
   };
 
   const onSearch = (text: string) => {
     setQuery(text);
     setLimit(PAGE_SIZE);
+    setGroupLimits({});
   };
 
   const handleSetRole = async (userId: string, newRole: Role) => {
@@ -293,7 +341,8 @@ export default function AdminScreen() {
 
   const total =
     tab === 'users' ? filteredUsers.length : tab === 'events' ? filteredEvents.length : filteredRecords.length;
-  const shown = Math.min(limit, total);
+  // Users are paged per group, so the bottom "Show more" is only for events / records.
+  const shown = tab === 'users' ? total : Math.min(limit, total);
 
   const tiles: {
     key: Tab;
@@ -309,7 +358,11 @@ export default function AdminScreen() {
 
   const chips: { value: string; label: string }[] =
     tab === 'users'
-      ? [{ value: 'all', label: 'All' }, ...ROLES.map((r) => ({ value: r, label: r }))]
+      ? [
+          { value: 'all', label: 'All' },
+          { value: 'pending', label: `Pending (${pendingCount})` },
+          ...ROLES.map((r) => ({ value: r, label: r })),
+        ]
       : tab === 'events'
       ? [
           { value: 'all', label: 'All' },
@@ -327,19 +380,149 @@ export default function AdminScreen() {
 
   const pickChip = (value: string) => {
     setLimit(PAGE_SIZE);
-    if (tab === 'users') setUserFilter(value as 'all' | Role);
+    setGroupLimits({});
+    if (tab === 'users') setUserFilter(value as 'all' | Role | 'pending');
     else if (tab === 'events') setEventFilter(value as 'all' | EventState);
     else setRecordFilter(value as 'all' | 'present' | 'late');
   };
 
   const emptyText =
-    q || activeChip !== 'all'
+    q || activeChip !== 'all' || (tab === 'users' && programFilter !== 'all')
       ? 'No results match your search or filter.'
       : tab === 'users'
       ? 'No users found.'
       : tab === 'events'
       ? 'No events have been created yet.'
       : 'No attendance has been recorded yet.';
+
+  const groupsAutoOpen = !!q || userFilter !== 'all' || programFilter !== 'all';
+
+  const renderUserRow = (u: AdminUser, i: number) => {
+    const open = expandedUserId === u.id;
+    const name = u.full_name || u.email;
+    return (
+      <View key={u.id} style={i > 0 && styles.rowDivider}>
+        <Pressable
+          style={styles.row}
+          onPress={() => setExpandedUserId(open ? null : u.id)}
+        >
+          <View style={styles.avatar}>
+            <Text style={styles.avatarText}>{name.charAt(0).toUpperCase()}</Text>
+          </View>
+          <View style={styles.rowBody}>
+            <Text style={styles.rowTitle} numberOfLines={1}>
+              {name}
+            </Text>
+            <Text style={styles.rowMeta} numberOfLines={1}>
+              {u.email}
+              {u.program ? ` · ${programLabel(u.program, u.major)}` : ''}
+            </Text>
+          </View>
+          {u.approval_status !== 'approved' && (
+            <View style={[styles.rolePill, styles.pendingPill]}>
+              <Text style={[styles.rolePillText, styles.pendingPillText]}>
+                {u.approval_status}
+              </Text>
+            </View>
+          )}
+          <View style={[styles.rolePill, u.role === 'admin' && styles.rolePillAdmin]}>
+            <Text
+              style={[styles.rolePillText, u.role === 'admin' && styles.rolePillTextAdmin]}
+            >
+              {u.role}
+            </Text>
+          </View>
+          <Ionicons
+            name={open ? 'chevron-up' : 'chevron-down'}
+            size={18}
+            color={COLORS.textSecondary}
+            style={styles.chevron}
+          />
+        </Pressable>
+
+        {open && u.role === 'teacher' && u.approval_status !== 'approved' && (
+          <View style={styles.roleRow}>
+            <Pressable
+              style={[styles.roleChip, styles.roleChipActive]}
+              onPress={() => handleSetApproval(u.id, 'approved')}
+              disabled={savingUserId === u.id}
+            >
+              <Text style={[styles.roleChipText, styles.roleChipTextActive]}>
+                {savingUserId === u.id ? '...' : 'Approve teacher'}
+              </Text>
+            </Pressable>
+            {u.approval_status === 'pending' && (
+              <Pressable
+                style={styles.roleChip}
+                onPress={() => handleSetApproval(u.id, 'rejected')}
+                disabled={savingUserId === u.id}
+              >
+                <Text style={[styles.roleChipText, { color: COLORS.danger }]}>Reject</Text>
+              </Pressable>
+            )}
+          </View>
+        )}
+
+        {open && (
+          <View style={styles.roleRow}>
+            {ROLES.map((r) => (
+              <Pressable
+                key={r}
+                style={[styles.roleChip, u.role === r && styles.roleChipActive]}
+                onPress={() => handleSetRole(u.id, r)}
+                disabled={savingUserId === u.id}
+              >
+                <Text
+                  style={[styles.roleChipText, u.role === r && styles.roleChipTextActive]}
+                >
+                  {savingUserId === u.id && u.role !== r ? '...' : r}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+        )}
+      </View>
+    );
+  };
+
+  const renderUserGroup = (g: UserGroup, gi: number) => {
+    const open = openGroups[g.key] ?? (groupsAutoOpen || g.key === 'pending' || userGroups.length === 1);
+    const groupLimit = groupLimits[g.key] ?? PAGE_SIZE;
+    return (
+      <View key={g.key} style={gi > 0 && styles.rowDivider}>
+        <Pressable
+          style={styles.groupHeader}
+          onPress={() => setOpenGroups((s) => ({ ...s, [g.key]: !open }))}
+          accessibilityRole="button"
+          accessibilityState={{ expanded: open }}
+          accessibilityLabel={`${g.label}, ${g.items.length} users`}
+        >
+          <Ionicons name={open ? 'chevron-down' : 'chevron-forward'} size={18} color={COLORS.textPrimary} />
+          <Text style={styles.groupTitle} numberOfLines={1}>
+            {g.label}
+          </Text>
+          <View style={[styles.groupCount, g.key === 'pending' && styles.groupCountPending]}>
+            <Text style={styles.groupCountText}>{g.items.length}</Text>
+          </View>
+        </Pressable>
+        {open && (
+          <View style={styles.groupBody}>
+            {g.items.slice(0, groupLimit).map((u, i) => renderUserRow(u, i))}
+            {g.items.length > groupLimit && (
+              <Pressable
+                style={styles.groupMore}
+                onPress={() => setGroupLimits((s) => ({ ...s, [g.key]: groupLimit + PAGE_SIZE }))}
+              >
+                <Text style={styles.moreText}>
+                  Show {Math.min(PAGE_SIZE, g.items.length - groupLimit)} more
+                </Text>
+              </Pressable>
+            )}
+          </View>
+        )}
+      </View>
+    );
+  };
 
   return (
     <KeyboardAvoid>
@@ -421,8 +604,46 @@ export default function AdminScreen() {
         ))}
       </ScrollView>
 
+      {tab === 'users' && (
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.chipRow}
+          keyboardShouldPersistTaps="handled"
+        >
+          {[
+            { value: 'all', label: 'All programs' },
+            ...PROGRAMS.map((pr) => ({ value: pr.code as string, label: pr.code as string })),
+            { value: 'none', label: 'No program' },
+          ].map((c) => (
+            <Pressable
+              key={c.value}
+              style={[styles.chip, programFilter === c.value && styles.chipActive]}
+              onPress={() => {
+                setProgramFilter(c.value);
+                setGroupLimits({});
+              }}
+            >
+              <Text
+                style={[
+                  styles.chipText,
+                  styles.chipTextPlain,
+                  programFilter === c.value && styles.chipTextActive,
+                ]}
+              >
+                {c.label}
+              </Text>
+            </Pressable>
+          ))}
+        </ScrollView>
+      )}
+
       <Text style={styles.countText}>
-        {total === 0 ? '0 results' : `Showing ${shown} of ${total}`}
+        {total === 0
+          ? '0 results'
+          : tab === 'users'
+          ? `${total} user${total === 1 ? '' : 's'} in ${userGroups.length} group${userGroups.length === 1 ? '' : 's'} · tap a group to open it`
+          : `Showing ${shown} of ${total}`}
       </Text>
 
       {total === 0 ? (
@@ -430,94 +651,7 @@ export default function AdminScreen() {
       ) : (
         <View style={styles.listCard}>
           {/* ------------------------------ Users ------------------------------ */}
-          {tab === 'users' &&
-            filteredUsers.slice(0, limit).map((u, i) => {
-              const open = expandedUserId === u.id;
-              const name = u.full_name || u.email;
-              return (
-                <View key={u.id} style={i > 0 && styles.rowDivider}>
-                  <Pressable
-                    style={styles.row}
-                    onPress={() => setExpandedUserId(open ? null : u.id)}
-                  >
-                    <View style={styles.avatar}>
-                      <Text style={styles.avatarText}>{name.charAt(0).toUpperCase()}</Text>
-                    </View>
-                    <View style={styles.rowBody}>
-                      <Text style={styles.rowTitle} numberOfLines={1}>
-                        {name}
-                      </Text>
-                      <Text style={styles.rowMeta} numberOfLines={1}>
-                        {u.email}
-                        {u.program ? ` · ${programLabel(u.program, u.major)}` : ''}
-                      </Text>
-                    </View>
-                    {u.approval_status !== 'approved' && (
-                      <View style={[styles.rolePill, styles.pendingPill]}>
-                        <Text style={[styles.rolePillText, styles.pendingPillText]}>
-                          {u.approval_status}
-                        </Text>
-                      </View>
-                    )}
-                    <View style={[styles.rolePill, u.role === 'admin' && styles.rolePillAdmin]}>
-                      <Text
-                        style={[styles.rolePillText, u.role === 'admin' && styles.rolePillTextAdmin]}
-                      >
-                        {u.role}
-                      </Text>
-                    </View>
-                    <Ionicons
-                      name={open ? 'chevron-up' : 'chevron-down'}
-                      size={18}
-                      color={COLORS.textSecondary}
-                      style={styles.chevron}
-                    />
-                  </Pressable>
-
-                  {open && u.role === 'teacher' && u.approval_status !== 'approved' && (
-                    <View style={styles.roleRow}>
-                      <Pressable
-                        style={[styles.roleChip, styles.roleChipActive]}
-                        onPress={() => handleSetApproval(u.id, 'approved')}
-                        disabled={savingUserId === u.id}
-                      >
-                        <Text style={[styles.roleChipText, styles.roleChipTextActive]}>
-                          {savingUserId === u.id ? '...' : 'Approve teacher'}
-                        </Text>
-                      </Pressable>
-                      {u.approval_status === 'pending' && (
-                        <Pressable
-                          style={styles.roleChip}
-                          onPress={() => handleSetApproval(u.id, 'rejected')}
-                          disabled={savingUserId === u.id}
-                        >
-                          <Text style={[styles.roleChipText, { color: COLORS.danger }]}>Reject</Text>
-                        </Pressable>
-                      )}
-                    </View>
-                  )}
-
-                  {open && (
-                    <View style={styles.roleRow}>
-                      {ROLES.map((r) => (
-                        <Pressable
-                          key={r}
-                          style={[styles.roleChip, u.role === r && styles.roleChipActive]}
-                          onPress={() => handleSetRole(u.id, r)}
-                          disabled={savingUserId === u.id}
-                        >
-                          <Text
-                            style={[styles.roleChipText, u.role === r && styles.roleChipTextActive]}
-                          >
-                            {savingUserId === u.id && u.role !== r ? '...' : r}
-                          </Text>
-                        </Pressable>
-                      ))}
-                    </View>
-                  )}
-                </View>
-              );
-            })}
+          {tab === 'users' && userGroups.map((g, gi) => renderUserGroup(g, gi))}
 
           {/* ----------------------------- Events ----------------------------- */}
           {tab === 'events' &&
@@ -667,6 +801,26 @@ const styles = StyleSheet.create({
     textTransform: 'capitalize',
   },
   chipTextActive: { color: COLORS.textOnPrimary },
+  chipTextPlain: { textTransform: 'none' },
+  groupHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingVertical: 12,
+    paddingHorizontal: 12,
+    backgroundColor: COLORS.background,
+  },
+  groupTitle: { flexShrink: 1, fontSize: 14, fontWeight: '700', color: COLORS.textPrimary },
+  groupCount: {
+    backgroundColor: COLORS.border,
+    borderRadius: 999,
+    paddingHorizontal: 8,
+    paddingVertical: 1,
+  },
+  groupCountPending: { backgroundColor: '#FFE0A3' },
+  groupCountText: { fontSize: 12, fontWeight: '700', color: COLORS.textPrimary },
+  groupBody: { borderTopWidth: 1, borderTopColor: COLORS.border },
+  groupMore: { paddingVertical: 10, alignItems: 'center', borderTopWidth: 1, borderTopColor: COLORS.border },
   countText: { fontSize: 12, color: COLORS.textSecondary, marginTop: 12, marginBottom: 8 },
   emptyText: {
     fontSize: 14,
