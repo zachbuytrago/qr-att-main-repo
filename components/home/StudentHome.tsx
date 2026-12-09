@@ -106,7 +106,7 @@ export default function StudentHome({ userId, program, reloadKey, onSettled }: P
           </Card>
         ) : (
           <Card>
-            {data.recent.map((r, i) => (
+            {data.recent.slice(0, 2).map((r, i) => (
               <View key={r.id} style={[styles.recentRow, i > 0 && styles.recentBorder]}>
                 <View style={styles.recentText}>
                   <Text style={styles.recentTitle} numberOfLines={1}>{r.eventTitle}</Text>

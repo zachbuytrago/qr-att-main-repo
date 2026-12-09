@@ -2,7 +2,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import DateTimePicker, {
   type DateTimePickerEvent,
 } from '@react-native-community/datetimepicker';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { useFocusEffect } from 'expo-router';
 import {
   Alert,
@@ -18,6 +18,8 @@ import {
 import QRCode from 'react-native-qrcode-svg';
 
 import AppButton from '@/components/AppButton';
+import Button from '@/components/ui/Button';
+import SegmentedControl from '@/components/ui/SegmentedControl';
 import { COLORS } from '@/constants/colors';
 import { MultiChipPicker } from '@/components/ChipPicker';
 import FullscreenQRModal from '@/components/FullscreenQRModal';
@@ -456,6 +458,59 @@ export default function TeacherScreen() {
 
   const creatorName = (id: string | null) => (id ? creatorNames[id] ?? 'Unknown user' : 'Unknown user');
 
+  /** Event card actions as a 2-column grid of equal-width buttons (odd one out spans the row). */
+  const renderActions = (event: CloudEvent, from: 'list' | 'all') => {
+    const kioskAllowed = (event.checkin_mode ?? 'both') !== 'qr' && event.status === 'open';
+    const kioskOn = kioskEventId === event.id;
+    const buttons: ReactNode[] = [
+      <Button
+        key="qr"
+        grow
+        variant="primary"
+        icon="qr-code-outline"
+        title="Show QR"
+        onPress={() => handleShowQR(event)}
+        disabled={busyEventId === event.id}
+      />,
+    ];
+    if (kioskAllowed) {
+      buttons.push(
+        <Button
+          key="kiosk"
+          grow
+          variant={kioskOn ? 'success' : 'secondary'}
+          icon={kioskOn ? 'checkmark-circle' : 'card-outline'}
+          title={kioskOn ? 'Kiosk on' : 'Use kiosk'}
+          onPress={() => handleToggleKiosk(event)}
+          loading={kioskBusyId === event.id}
+        />
+      );
+    }
+    buttons.push(
+      <Button key="edit" grow icon="create-outline" title="Edit" onPress={() => startEditing(event, from)} />,
+      <Button
+        key="status"
+        grow
+        variant={event.status === 'open' ? 'danger' : 'secondary'}
+        icon={event.status === 'open' ? 'lock-closed-outline' : 'lock-open-outline'}
+        title={event.status === 'open' ? 'Close' : 'Reopen'}
+        onPress={() => handleToggleStatus(event)}
+        loading={busyEventId === event.id}
+      />
+    );
+    const pairs: ReactNode[][] = [];
+    for (let i = 0; i < buttons.length; i += 2) pairs.push(buttons.slice(i, i + 2));
+    return (
+      <View style={styles.eventCardActions}>
+        {pairs.map((pair, i) => (
+          <View key={i} style={styles.actionRow}>
+            {pair}
+          </View>
+        ))}
+      </View>
+    );
+  };
+
   const renderEventCard = (event: CloudEvent, from: 'list' | 'all') => (
           <View key={event.id} style={styles.eventCard}>
             <View style={styles.eventCardHeader}>
@@ -487,66 +542,7 @@ export default function TeacherScreen() {
               />
             </View>
 
-            <View style={styles.eventCardActions}>
-              <Pressable
-                style={styles.smallButton}
-                onPress={() => handleShowQR(event)}
-                disabled={busyEventId === event.id}
-              >
-                <Ionicons name="qr-code-outline" size={16} color={COLORS.primary} />
-                <Text style={styles.smallButtonText}>QR</Text>
-              </Pressable>
-              {(event.checkin_mode ?? 'both') !== 'qr' && event.status === 'open' && (
-                <Pressable
-                  style={[
-                    styles.smallButton,
-                    kioskEventId === event.id && styles.smallButtonOn,
-                  ]}
-                  onPress={() => handleToggleKiosk(event)}
-                  disabled={kioskBusyId === event.id}
-                >
-                  <Ionicons
-                    name="card-outline"
-                    size={16}
-                    color={kioskEventId === event.id ? '#FFFFFF' : COLORS.primary}
-                  />
-                  <Text
-                    style={[
-                      styles.smallButtonText,
-                      kioskEventId === event.id && { color: '#FFFFFF' },
-                    ]}
-                  >
-                    {kioskBusyId === event.id
-                      ? '...'
-                      : kioskEventId === event.id
-                      ? 'Kiosk on'
-                      : 'Use kiosk'}
-                  </Text>
-                </Pressable>
-              )}
-              <Pressable style={styles.smallButton} onPress={() => startEditing(event, from)}>
-                <Ionicons name="create-outline" size={16} color={COLORS.primary} />
-                <Text style={styles.smallButtonText}>Edit</Text>
-              </Pressable>
-              <Pressable
-                style={styles.smallButton}
-                onPress={() => handleToggleStatus(event)}
-                disabled={busyEventId === event.id}
-              >
-                <Ionicons
-                  name={event.status === 'open' ? 'lock-closed-outline' : 'lock-open-outline'}
-                  size={16}
-                  color={COLORS.primary}
-                />
-                <Text style={styles.smallButtonText}>
-                  {busyEventId === event.id
-                    ? '...'
-                    : event.status === 'open'
-                    ? 'Close'
-                    : 'Reopen'}
-                </Text>
-              </Pressable>
-            </View>
+            {renderActions(event, from)}
           </View>
   );
 
@@ -778,21 +774,14 @@ export default function TeacherScreen() {
       </Text>
 
       <Text style={styles.label}>Check-in Method</Text>
-      <View style={styles.modeRow}>
-        {(['both', 'qr', 'kiosk'] as CheckinMode[]).map((mode) => (
-          <Pressable
-            key={mode}
-            style={[styles.modeChip, checkinMode === mode && styles.modeChipActive]}
-            onPress={() => setCheckinMode(mode)}
-            accessibilityRole="button"
-            accessibilityState={{ selected: checkinMode === mode }}
-          >
-            <Text style={[styles.modeChipText, checkinMode === mode && styles.modeChipTextActive]}>
-              {CHECKIN_MODE_LABEL[mode]}
-            </Text>
-          </Pressable>
-        ))}
-      </View>
+      <SegmentedControl
+        options={(['both', 'qr', 'kiosk'] as CheckinMode[]).map((m) => ({
+          value: m,
+          label: CHECKIN_MODE_LABEL[m],
+        }))}
+        value={checkinMode}
+        onChange={setCheckinMode}
+      />
       <Text style={styles.hint}>
         {checkinMode === 'both'
           ? 'Students can scan the QR on their phone or tap their ID card at the kiosk.'
@@ -1241,14 +1230,19 @@ const styles = StyleSheet.create({
   },
   chipRow: {
     flexDirection: 'row',
+    gap: 8,
     marginTop: 8,
   },
   chip: {
-    backgroundColor: COLORS.surface,
-    borderRadius: 999,
-    paddingHorizontal: 14,
-    paddingVertical: 7,
-    marginRight: 8,
+    flex: 1,
+    flexBasis: 0,
+    height: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: COLORS.card,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: 12,
   },
   chipText: {
     fontSize: 13,
@@ -1429,9 +1423,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: 10,
   },
-  eventCardActions: {
+  actionRow: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
+    gap: 10,
+  },
+  eventCardActions: {
     gap: 10,
     marginTop: 12,
     borderTopWidth: 1,

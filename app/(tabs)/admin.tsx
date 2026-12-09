@@ -8,6 +8,8 @@ import Badge from '@/components/ui/Badge';
 import type { Tone } from '@/constants/theme';
 import { COLORS } from '@/constants/colors';
 import KeyboardAvoid from '@/components/KeyboardAvoid';
+import FilterSheet from '@/components/ui/FilterSheet';
+import SegmentedControl from '@/components/ui/SegmentedControl';
 import {
   deleteAttendanceRecord,
   deleteEvent,
@@ -455,13 +457,13 @@ export default function AdminScreen() {
     tab === 'users'
       ? [
           { value: 'all', label: 'All' },
-          { value: 'pending', label: `Pending (${pendingCount})` },
-          ...ROLES.map((r) => ({ value: r, label: r })),
+          { value: 'pending', label: pendingCount > 0 ? `Pending ${pendingCount}` : 'Pending' },
+          ...ROLES.map((r) => ({ value: r, label: r.charAt(0).toUpperCase() + r.slice(1) })),
         ]
       : tab === 'events'
       ? [
           { value: 'all', label: 'All' },
-          { value: 'ongoing', label: STATE_LABEL.ongoing },
+          { value: 'ongoing', label: 'Live' },
           { value: 'upcoming', label: STATE_LABEL.upcoming },
           { value: 'ended', label: STATE_LABEL.ended },
           { value: 'closed', label: STATE_LABEL.closed },
@@ -700,84 +702,55 @@ export default function AdminScreen() {
         <AnalyticsPanel refreshKey={stats?.totalAttendance} />
       ) : (
       <>
-      {/* Search */}
-      <View style={styles.searchBox}>
-        <Ionicons name="search-outline" size={18} color={COLORS.textSecondary} />
-        <TextInput
-          style={styles.searchInput}
-          value={query}
-          onChangeText={onSearch}
-          placeholder={
-            tab === 'users'
-              ? 'Search name or email'
-              : tab === 'events'
-              ? 'Search event title or code'
-              : 'Search student or event'
-          }
-          placeholderTextColor={COLORS.textSecondary}
-          autoCapitalize="none"
-          autoCorrect={false}
-        />
-        {query.length > 0 && (
-          <Pressable onPress={() => onSearch('')} hitSlop={8}>
-            <Ionicons name="close-circle" size={18} color={COLORS.textSecondary} />
-          </Pressable>
+      {/* Search + program filter */}
+      <View style={styles.searchRow}>
+        <View style={[styles.searchBox, styles.searchGrow]}>
+          <Ionicons name="search-outline" size={18} color={COLORS.textSecondary} />
+          <TextInput
+            style={styles.searchInput}
+            value={query}
+            onChangeText={onSearch}
+            placeholder={
+              tab === 'users'
+                ? 'Search name or email'
+                : tab === 'events'
+                ? 'Search event title or code'
+                : 'Search student or event'
+            }
+            placeholderTextColor={COLORS.textSecondary}
+            autoCapitalize="none"
+            autoCorrect={false}
+          />
+          {query.length > 0 && (
+            <Pressable onPress={() => onSearch('')} hitSlop={8}>
+              <Ionicons name="close-circle" size={18} color={COLORS.textSecondary} />
+            </Pressable>
+          )}
+        </View>
+        {tab === 'users' && (
+          <FilterSheet
+            title="Program"
+            value={programFilter}
+            onChange={(v) => {
+              setProgramFilter(v);
+              setGroupLimits({});
+            }}
+            options={[
+              { value: 'all', label: 'All programs' },
+              ...PROGRAMS.map((pr) => ({ value: pr.code as string, label: `${pr.code} · ${pr.name}` })),
+              { value: 'none', label: 'No program' },
+            ]}
+          />
         )}
       </View>
 
-      {/* Filters */}
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.chipRow}
-        keyboardShouldPersistTaps="handled"
-      >
-        {chips.map((c) => (
-          <Pressable
-            key={c.value}
-            style={[styles.chip, activeChip === c.value && styles.chipActive]}
-            onPress={() => pickChip(c.value)}
-          >
-            <Text style={[styles.chipText, activeChip === c.value && styles.chipTextActive]}>
-              {c.label}
-            </Text>
-          </Pressable>
-        ))}
-      </ScrollView>
-
-      {tab === 'users' && (
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.chipRow}
-          keyboardShouldPersistTaps="handled"
-        >
-          {[
-            { value: 'all', label: 'All programs' },
-            ...PROGRAMS.map((pr) => ({ value: pr.code as string, label: pr.code as string })),
-            { value: 'none', label: 'No program' },
-          ].map((c) => (
-            <Pressable
-              key={c.value}
-              style={[styles.chip, programFilter === c.value && styles.chipActive]}
-              onPress={() => {
-                setProgramFilter(c.value);
-                setGroupLimits({});
-              }}
-            >
-              <Text
-                style={[
-                  styles.chipText,
-                  styles.chipTextPlain,
-                  programFilter === c.value && styles.chipTextActive,
-                ]}
-              >
-                {c.label}
-              </Text>
-            </Pressable>
-          ))}
-        </ScrollView>
-      )}
+      {/* Filters: every option visible, equal widths */}
+      <SegmentedControl
+        style={styles.segments}
+        options={chips}
+        value={activeChip}
+        onChange={pickChip}
+      />
 
       <Text style={styles.countText}>
         {total === 0
@@ -923,6 +896,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
   },
   searchInput: { flex: 1, paddingVertical: 10, fontSize: 15, color: COLORS.textPrimary },
+  searchRow: { flexDirection: 'row', gap: 8, alignItems: 'center' },
+  searchGrow: { flex: 1, height: 48 },
+  segments: { marginTop: 10 },
   chipRow: { flexDirection: 'row', gap: 8, paddingTop: 10, paddingRight: 8 },
   chip: {
     borderRadius: 999,
@@ -1021,12 +997,14 @@ const styles = StyleSheet.create({
   cardActions: { flexDirection: 'row', gap: 8 },
   roleChip: {
     flex: 1,
-    backgroundColor: COLORS.background,
-    borderRadius: 10,
+    flexBasis: 0,
+    height: 40,
+    backgroundColor: COLORS.card,
+    borderRadius: 12,
     borderWidth: 1,
     borderColor: COLORS.border,
-    paddingVertical: 8,
     alignItems: 'center',
+    justifyContent: 'center',
   },
   roleChipActive: { backgroundColor: COLORS.primary, borderColor: COLORS.primary },
   roleChipText: {

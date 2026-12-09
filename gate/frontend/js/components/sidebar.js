@@ -38,7 +38,7 @@ function renderSidebar(activeKey) {
       <div class="sidebar-brand">
         <span class="sidebar-brand-mark"></span>
         <span class="sidebar-brand-text">
-          Uniform Compliance
+          TapIn Kiosk
           <span>Consolatrix College</span>
         </span>
       </div>

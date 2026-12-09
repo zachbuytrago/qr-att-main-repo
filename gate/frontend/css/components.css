@@ -118,7 +118,7 @@
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  color: #8ea2bf; /* muted blue-gray for inactive icons */
+  color: #A89488; /* muted blue-gray for inactive icons */
   transition: color var(--transition-fast);
 }
 
@@ -402,7 +402,7 @@ html.page-ready .app-content > :nth-child(n + 6) { animation-delay: 300ms; }
   to   { opacity: 1; transform: translateY(0); }
 }
 @keyframes row-flash {
-  0%   { opacity: 0; transform: translateY(-8px); background: rgba(0, 117, 255, 0.18); }
+  0%   { opacity: 0; transform: translateY(-8px); background: rgba(133, 68, 66, 0.18); }
   40%  { opacity: 1; transform: translateY(0); }
   100% { background: transparent; }
 }

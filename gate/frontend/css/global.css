@@ -8,15 +8,15 @@
 
 :root {
   /* --- Color: approved presentation palette (Section 19 of PROJECT_BRIEF.md) --- */
-  --color-primary: #2563EB;        /* Primary Blue */
-  --color-primary-light: #DBEAFE;  /* Light Blue */
-  --color-success: #22C55E;        /* Success Green — Compliant */
-  --color-success-bg: #DCFCE7;     /* Light Green */
-  --color-danger: #EF4444;         /* Danger Red — Violation */
-  --color-danger-bg: #FEE2E2;      /* Light Red */
-  --color-dark: #1F2937;           /* Dark Gray — sidebar, primary text */
-  --color-text-muted: #6B7280;     /* Gray */
-  --color-bg: #F3F4F6;             /* Light Gray — page background */
+  --color-primary: #854442;        /* TapIn brown (matches the app) */
+  --color-primary-light: #F5E6E4;  /* TapIn soft brown */
+  --color-success: #2E7D32;        /* Success Green — Compliant (same as app) */
+  --color-success-bg: #E3F1E4;     /* Light Green */
+  --color-danger: #B3261E;         /* Danger Red — Violation (same as app) */
+  --color-danger-bg: #FBE4E2;      /* Light Red */
+  --color-dark: #3C2F2F;           /* TapIn dark brown — sidebar, primary text */
+  --color-text-muted: #6B5B55;     /* Muted brown */
+  --color-bg: #FFF4E6;             /* TapIn cream — page background */
   --color-surface: #FFFFFF;        /* White */
 
   /* --- Minimal necessary extensions ---
@@ -25,13 +25,13 @@
      same Tailwind family as the approved colors (blue-600, green-500,
      red-500 are Tailwind's exact values) so nothing feels like a foreign
      visual language bolted on. */
-  --color-primary-hover: #1D4ED8;  /* blue-700 — button/link hover */
-  --color-dark-hover: #374151;     /* gray-700 — sidebar link hover, camera feed gradient */
-  --color-border: #E5E7EB;         /* gray-200 — card/table borders */
-  --color-warning: #F59E0B;        /* amber-500 — "pending" status only */
-  --color-warning-bg: #FEF3C7;     /* amber-100 */
+  --color-primary-hover: #6E3634;  /* darker brown — button/link hover */
+  --color-dark-hover: #4B3832;     /* brown — sidebar link hover, camera feed gradient */
+  --color-border: #E4CBB0;         /* TapIn sand — card/table borders */
+  --color-warning: #B26A00;        /* amber — "pending" status only (same as app) */
+  --color-warning-bg: #FFF0D6;     /* light amber */
 
-  --color-text: #1F2937;
+  --color-text: #3C2F2F;
   --color-text-inverse: #FFFFFF;
 
   /* --- Typography --- */
@@ -170,7 +170,7 @@ html.is-booting .app-content {
 }
 
 :root[data-theme='dark'] {
-  --color-primary-light: rgba(37, 99, 235, 0.18);
+  --color-primary-light: rgba(133, 68, 66, 0.25);
   --color-success-bg: rgba(34, 197, 94, 0.16);
   --color-danger-bg: rgba(239, 68, 68, 0.18);
   --color-warning-bg: rgba(245, 158, 11, 0.18);
@@ -213,10 +213,10 @@ html.is-booting .app-content {
 :root[data-theme='dark'] {
   color-scheme: dark; /* dark native scrollbars, select menus, date pickers */
 
-  --color-primary: #0075FF;
-  --color-primary-hover: #2B8CFF;
-  --color-primary-light: rgba(0, 117, 255, 0.2);
-  --color-success: #01B574;
+  --color-primary: #854442;
+  --color-primary-hover: #A0574F;
+  --color-primary-light: rgba(133, 68, 66, 0.2);
+  --color-success: #2E7D32;
   --color-success-bg: rgba(1, 181, 116, 0.16);
   --color-danger: #F5474B;
   --color-danger-bg: rgba(245, 71, 75, 0.16);
@@ -242,8 +242,8 @@ html.is-booting .app-content {
 /* --- Canvas: navy with blue glow --- */
 :root[data-theme='dark'] body {
   background:
-    radial-gradient(1100px 620px at 88% -8%, rgba(0, 117, 255, 0.38), transparent 62%),
-    radial-gradient(900px 520px at -5% 108%, rgba(33, 212, 253, 0.12), transparent 60%),
+    radial-gradient(1100px 620px at 88% -8%, rgba(133, 68, 66, 0.38), transparent 62%),
+    radial-gradient(900px 520px at -5% 108%, rgba(190, 155, 123, 0.12), transparent 60%),
     #060B28;
   background-attachment: fixed;
 }
@@ -300,7 +300,7 @@ html.is-booting .app-content {
 :root[data-theme='dark'] .sidebar-link.is-active .sidebar-link-icon {
   background: var(--color-primary);
   color: #FFFFFF;
-  box-shadow: 0 0 14px rgba(0, 117, 255, 0.6);
+  box-shadow: 0 0 14px rgba(133, 68, 66, 0.6);
 }
 
 /* --- Header: transparent, floats on the canvas --- */
@@ -309,17 +309,17 @@ html.is-booting .app-content {
   border-bottom: none;
 }
 :root[data-theme='dark'] .header-user-avatar {
-  background: linear-gradient(135deg, #0075FF, #21D4FD);
-  box-shadow: 0 0 14px rgba(0, 117, 255, 0.5);
+  background: linear-gradient(135deg, #854442, #BE9B7B);
+  box-shadow: 0 0 14px rgba(133, 68, 66, 0.5);
 }
 
 /* --- Buttons --- */
 :root[data-theme='dark'] .btn-primary {
-  background: linear-gradient(135deg, #0075FF 0%, #2B8CFF 100%);
-  box-shadow: 0 4px 20px rgba(0, 117, 255, 0.4);
+  background: linear-gradient(135deg, #854442 0%, #A0574F 100%);
+  box-shadow: 0 4px 20px rgba(133, 68, 66, 0.4);
 }
 :root[data-theme='dark'] .btn-primary:hover {
-  background: linear-gradient(135deg, #2B8CFF 0%, #4DA0FF 100%);
+  background: linear-gradient(135deg, #A0574F 0%, #B56B60 100%);
 }
 :root[data-theme='dark'] .btn-secondary {
   background: rgba(255, 255, 255, 0.04);
@@ -329,7 +329,7 @@ html.is-booting .app-content {
   background: rgba(255, 255, 255, 0.1);
 }
 :root[data-theme='dark'] .pagination-btn.is-active {
-  box-shadow: 0 0 14px rgba(0, 117, 255, 0.5);
+  box-shadow: 0 0 14px rgba(133, 68, 66, 0.5);
 }
 :root[data-theme='dark'] .pagination-btn:hover:not(:disabled):not(.is-active) {
   background: rgba(255, 255, 255, 0.08);
@@ -350,7 +350,7 @@ html.is-booting .app-content {
 :root[data-theme='dark'] .select:focus,
 :root[data-theme='dark'] .form-group input:focus {
   border-color: var(--color-primary);
-  box-shadow: 0 0 0 3px rgba(0, 117, 255, 0.25);
+  box-shadow: 0 0 0 3px rgba(133, 68, 66, 0.25);
 }
 :root[data-theme='dark'] ::placeholder {
   color: var(--color-text-muted);
@@ -380,7 +380,7 @@ html.is-booting .app-content {
 /* --- Charts / bars --- */
 :root[data-theme='dark'] .dashboard-donut,
 :root[data-theme='dark'] .reports-donut {
-  box-shadow: 0 0 28px rgba(0, 117, 255, 0.28);
+  box-shadow: 0 0 28px rgba(133, 68, 66, 0.28);
 }
 :root[data-theme='dark'] .dashboard-donut-center,
 :root[data-theme='dark'] .reports-donut-center {
@@ -405,7 +405,7 @@ html.is-booting .app-content {
 :root[data-theme='dark'] .monitoring-feed {
   background: linear-gradient(160deg, #0A0F2C 0%, #131A4A 100%);
   border: 1px solid rgba(255, 255, 255, 0.1);
-  box-shadow: inset 0 0 40px rgba(0, 117, 255, 0.12);
+  box-shadow: inset 0 0 40px rgba(133, 68, 66, 0.12);
 }
 
 /* --- Modal --- */
@@ -422,8 +422,8 @@ html.is-booting .app-content {
 /* --- Toast --- */
 :root[data-theme='dark'] .toast {
   background: #0F1535;
-  border: 1px solid rgba(0, 117, 255, 0.45);
-  box-shadow: 0 0 20px rgba(0, 117, 255, 0.25);
+  border: 1px solid rgba(133, 68, 66, 0.45);
+  box-shadow: 0 0 20px rgba(133, 68, 66, 0.25);
 }
 :root[data-theme='dark'] .toast--warning {
   background: var(--color-warning);
@@ -440,7 +440,7 @@ html.is-booting .app-content {
 }
 :root[data-theme='dark'] .toggle-switch input:checked + .toggle-slider {
   background: var(--color-primary);
-  box-shadow: 0 0 12px rgba(0, 117, 255, 0.55);
+  box-shadow: 0 0 12px rgba(133, 68, 66, 0.55);
 }
 
 /* --- Login page --- */
@@ -464,35 +464,35 @@ html.is-booting .app-content {
    Applies whenever Dark Mode is OFF. The dark skin is untouched.
    ========================================================================== */
 :root:not([data-theme='dark']) {
-  --color-primary: #0075FF;
-  --color-primary-hover: #2B8CFF;
-  --color-primary-light: #DBEAFE;
-  --color-success: #01B574;
-  --color-success-bg: #D9F6EA;
+  --color-primary: #854442;
+  --color-primary-hover: #A0574F;
+  --color-primary-light: #F5E6E4;
+  --color-success: #2E7D32;
+  --color-success-bg: #E3F1E4;
   --color-danger-bg: #FDE2E3;
 
-  --color-bg: #EEF3FF;
+  --color-bg: #FFF4E6;
   --color-surface: #FFFFFF;
-  --color-dark: #0F1747;
-  --color-dark-hover: #1A2358;
+  --color-dark: #3C2F2F;
+  --color-dark-hover: #4B3832;
   --color-border: rgba(15, 23, 42, 0.08);
 
-  --color-text: #1B2559;
-  --color-text-muted: #64748B;
+  --color-text: #3C2F2F;
+  --color-text-muted: #6B5B55;
 
   --radius-sm: 12px;
   --radius-md: 20px;
   --radius-lg: 24px;
-  --shadow-sm: 0 2px 6px rgba(30, 64, 175, 0.10);
-  --shadow-md: 0 20px 27px rgba(30, 64, 175, 0.12);
+  --shadow-sm: 0 2px 6px rgba(60, 47, 47, 0.10);
+  --shadow-md: 0 20px 27px rgba(60, 47, 47, 0.12);
 }
 
 /* --- Canvas: pale blue with soft glows --- */
 :root:not([data-theme='dark']) body {
   background:
-    radial-gradient(1100px 620px at 88% -8%, rgba(0, 117, 255, 0.20), transparent 62%),
-    radial-gradient(900px 520px at -5% 108%, rgba(33, 212, 253, 0.18), transparent 60%),
-    #EEF3FF;
+    radial-gradient(1100px 620px at 88% -8%, rgba(133, 68, 66, 0.20), transparent 62%),
+    radial-gradient(900px 520px at -5% 108%, rgba(190, 155, 123, 0.18), transparent 60%),
+    #FFF4E6;
   background-attachment: fixed;
 }
 
@@ -502,7 +502,7 @@ html.is-booting .app-content {
   border: 1px solid rgba(255, 255, 255, 0.9);
   backdrop-filter: blur(20px);
   -webkit-backdrop-filter: blur(20px);
-  box-shadow: 0 20px 27px rgba(30, 64, 175, 0.08);
+  box-shadow: 0 20px 27px rgba(60, 47, 47, 0.08);
 }
 
 /* --- Sidebar: frosted white panel, icon tiles, glowing active item --- */
@@ -512,7 +512,7 @@ html.is-booting .app-content {
   -webkit-backdrop-filter: blur(20px);
   color: var(--color-text);
   border-right: 1px solid rgba(15, 23, 42, 0.06);
-  box-shadow: 0 0 40px rgba(30, 64, 175, 0.06);
+  box-shadow: 0 0 40px rgba(60, 47, 47, 0.06);
 }
 :root:not([data-theme='dark']) .sidebar-brand {
   border-bottom: 1px solid rgba(15, 23, 42, 0.08);
@@ -529,25 +529,25 @@ html.is-booting .app-content {
   width: 30px;
   height: 30px;
   border-radius: 12px;
-  background: #E8F0FF;
+  background: #F5E6E4;
   color: var(--color-primary);
 }
 :root:not([data-theme='dark']) .sidebar-link:hover {
-  background: rgba(0, 117, 255, 0.07);
+  background: rgba(133, 68, 66, 0.07);
   color: var(--color-text);
 }
 :root:not([data-theme='dark']) .sidebar-link:hover .sidebar-link-icon { color: var(--color-primary); }
 :root:not([data-theme='dark']) .sidebar-link.is-active {
   background: #FFFFFF;
   color: var(--color-text);
-  box-shadow: 0 7px 23px rgba(30, 64, 175, 0.14);
+  box-shadow: 0 7px 23px rgba(60, 47, 47, 0.14);
 }
 :root:not([data-theme='dark']) .sidebar-link.is-active .sidebar-link-icon {
   background: var(--color-primary);
   color: #FFFFFF;
-  box-shadow: 0 0 14px rgba(0, 117, 255, 0.45);
+  box-shadow: 0 0 14px rgba(133, 68, 66, 0.45);
 }
-:root:not([data-theme='dark']) .sidebar-footer { color: #94A3B8; }
+:root:not([data-theme='dark']) .sidebar-footer { color: #9C8A80; }
 
 /* --- Header: transparent, floats on the canvas --- */
 :root:not([data-theme='dark']) .header {
@@ -555,26 +555,26 @@ html.is-booting .app-content {
   border-bottom: none;
 }
 :root:not([data-theme='dark']) .header-user-avatar {
-  background: linear-gradient(135deg, #0075FF, #21D4FD);
-  box-shadow: 0 0 14px rgba(0, 117, 255, 0.4);
+  background: linear-gradient(135deg, #854442, #BE9B7B);
+  box-shadow: 0 0 14px rgba(133, 68, 66, 0.4);
 }
-:root:not([data-theme='dark']) .header-logout:hover { background: rgba(0, 117, 255, 0.08); }
+:root:not([data-theme='dark']) .header-logout:hover { background: rgba(133, 68, 66, 0.08); }
 
 /* --- Buttons --- */
 :root:not([data-theme='dark']) .btn-primary {
-  background: linear-gradient(135deg, #0075FF 0%, #2B8CFF 100%);
-  box-shadow: 0 4px 20px rgba(0, 117, 255, 0.35);
+  background: linear-gradient(135deg, #854442 0%, #A0574F 100%);
+  box-shadow: 0 4px 20px rgba(133, 68, 66, 0.35);
 }
 :root:not([data-theme='dark']) .btn-primary:hover {
-  background: linear-gradient(135deg, #2B8CFF 0%, #4DA0FF 100%);
+  background: linear-gradient(135deg, #A0574F 0%, #B56B60 100%);
 }
 :root:not([data-theme='dark']) .btn-secondary {
   background: rgba(255, 255, 255, 0.85);
   border-color: rgba(15, 23, 42, 0.12);
 }
 :root:not([data-theme='dark']) .btn-secondary:hover { background: #FFFFFF; }
-:root:not([data-theme='dark']) .pagination-btn.is-active { box-shadow: 0 0 14px rgba(0, 117, 255, 0.4); }
-:root:not([data-theme='dark']) .pagination-btn:hover:not(:disabled):not(.is-active) { background: #E8F0FF; }
+:root:not([data-theme='dark']) .pagination-btn.is-active { box-shadow: 0 0 14px rgba(133, 68, 66, 0.4); }
+:root:not([data-theme='dark']) .pagination-btn:hover:not(:disabled):not(.is-active) { background: #F5E6E4; }
 
 /* --- Inputs --- */
 :root:not([data-theme='dark']) .input,
@@ -588,7 +588,7 @@ html.is-booting .app-content {
 :root:not([data-theme='dark']) .select:focus,
 :root:not([data-theme='dark']) .form-group input:focus {
   border-color: var(--color-primary);
-  box-shadow: 0 0 0 3px rgba(0, 117, 255, 0.15);
+  box-shadow: 0 0 0 3px rgba(133, 68, 66, 0.15);
 }
 
 /* --- Tables --- */
@@ -597,34 +597,34 @@ html.is-booting .app-content {
   text-transform: uppercase;
   letter-spacing: 0.06em;
 }
-:root:not([data-theme='dark']) .data-table tbody tr:hover { background: rgba(0, 117, 255, 0.04); }
+:root:not([data-theme='dark']) .data-table tbody tr:hover { background: rgba(133, 68, 66, 0.04); }
 
 /* --- Status pills (deeper text for contrast on the light tints) --- */
-:root:not([data-theme='dark']) .status-pill--compliant { color: #047857; }
-:root:not([data-theme='dark']) .status-pill--violation { color: #DC2626; }
-:root:not([data-theme='dark']) .status-pill--pending   { color: #B45309; }
+:root:not([data-theme='dark']) .status-pill--compliant { color: #2E7D32; }
+:root:not([data-theme='dark']) .status-pill--violation { color: #B3261E; }
+:root:not([data-theme='dark']) .status-pill--pending   { color: #B26A00; }
 
 /* --- Charts / bars --- */
 :root:not([data-theme='dark']) .dashboard-donut,
-:root:not([data-theme='dark']) .reports-donut { box-shadow: 0 0 28px rgba(0, 117, 255, 0.18); }
+:root:not([data-theme='dark']) .reports-donut { box-shadow: 0 0 28px rgba(133, 68, 66, 0.18); }
 :root:not([data-theme='dark']) .violations-by-date-bar-track,
-:root:not([data-theme='dark']) .reports-trend-bar-track { background: #E2E8F5; }
+:root:not([data-theme='dark']) .reports-trend-bar-track { background: #EFE3D6; }
 :root:not([data-theme='dark']) .violations-by-date-bar-fill {
   background: linear-gradient(90deg, #EF4444, #FF8A5B);
 }
 
 /* --- Evidence / snapshot placeholder --- */
 :root:not([data-theme='dark']) .evidence-frame {
-  background: #E4ECFB;
-  color: #A8B8DA;
+  background: #F3E6DA;
+  color: #BE9B7B;
   border: 1px solid rgba(15, 23, 42, 0.05);
 }
 
 /* --- Live camera feed (stays dark, like a real camera view) --- */
 :root:not([data-theme='dark']) .monitoring-feed {
-  background: linear-gradient(160deg, #0A0F2C 0%, #131A4A 100%);
+  background: linear-gradient(160deg, #2A2020 0%, #4B3832 100%);
   border: 1px solid rgba(255, 255, 255, 0.6);
-  box-shadow: 0 12px 24px rgba(30, 64, 175, 0.18);
+  box-shadow: 0 12px 24px rgba(60, 47, 47, 0.18);
 }
 
 /* --- Modal --- */
@@ -640,7 +640,7 @@ html.is-booting .app-content {
 
 /* --- Toast --- */
 :root:not([data-theme='dark']) .toast {
-  border: 1px solid rgba(0, 117, 255, 0.4);
+  border: 1px solid rgba(133, 68, 66, 0.4);
   box-shadow: 0 8px 24px rgba(15, 23, 71, 0.25);
 }
 :root:not([data-theme='dark']) .toast--warning { border-color: var(--color-warning); }
@@ -650,7 +650,7 @@ html.is-booting .app-content {
 :root:not([data-theme='dark']) .toggle-slider::before { background: #FFFFFF; }
 :root:not([data-theme='dark']) .toggle-switch input:checked + .toggle-slider {
   background: var(--color-primary);
-  box-shadow: 0 0 12px rgba(0, 117, 255, 0.4);
+  box-shadow: 0 0 12px rgba(133, 68, 66, 0.4);
 }
 
 /* --- Login page --- */
