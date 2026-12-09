@@ -1,10 +1,10 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useEffect, useState } from 'react';
-import { Keyboard, LayoutAnimation, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Keyboard, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { COLORS } from '@/constants/colors';
-import { FONT, SHADOW } from '@/constants/theme';
+import { SHADOW } from '@/constants/theme';
 import { canAccessTab, type TabName } from '@/lib/role';
 import type { Role } from '@/lib/profiles';
 
@@ -21,8 +21,8 @@ const TABS: Record<TabName, { label: string; icon: IconPair }> = {
 };
 
 /**
- * Floating pill tab bar. The active tab becomes a brown pill with its label;
- * the others show only their icon. Students get a raised round Scan button
+ * Floating pill tab bar. Every slot is the same width and icons never move;
+ * the active tab gets a rounded brown highlight behind its icon. Students get a raised round Scan button
  * in the middle. Hidden while the keyboard is open so forms keep their space.
  */
 /** Only the parts of the navigator's tab bar props this component uses. */
@@ -60,7 +60,6 @@ export default function TabBar({ state, navigation, role }: Props) {
   const go = (routeKey: string, routeName: string, focused: boolean) => {
     const event: any = navigation.emit({ type: 'tabPress', target: routeKey, canPreventDefault: true });
     if (!focused && !event.defaultPrevented) {
-      LayoutAnimation.configureNext(LayoutAnimation.create(180, 'easeInEaseOut', 'opacity'));
       navigation.navigate(routeName);
     }
   };
@@ -86,6 +85,13 @@ export default function TabBar({ state, navigation, role }: Props) {
                 >
                   <Ionicons name="qr-code" size={28} color="#FFFFFF" />
                 </Pressable>
+                <Text
+                  style={[styles.label, styles.scanLabel, focused && styles.labelFocused]}
+                  numberOfLines={1}
+                  maxFontSizeMultiplier={1.1}
+                >
+                  Scan
+                </Text>
               </View>
             );
           }
@@ -98,7 +104,7 @@ export default function TabBar({ state, navigation, role }: Props) {
               accessibilityRole="tab"
               accessibilityState={{ selected: focused }}
               accessibilityLabel={tab.label}
-              style={[styles.item, focused && styles.itemFocused]}
+              style={styles.item}
             >
               <View style={[styles.pill, focused && styles.pillFocused]}>
                 <Ionicons
@@ -106,12 +112,14 @@ export default function TabBar({ state, navigation, role }: Props) {
                   size={22}
                   color={focused ? '#FFFFFF' : COLORS.textSecondary}
                 />
-                {focused && (
-                  <Text style={styles.label} numberOfLines={1}>
-                    {tab.label}
-                  </Text>
-                )}
               </View>
+              <Text
+                style={[styles.label, focused && styles.labelFocused]}
+                numberOfLines={1}
+                maxFontSizeMultiplier={1.1}
+              >
+                {tab.label}
+              </Text>
             </Pressable>
           );
         })}
@@ -129,9 +137,9 @@ const styles = StyleSheet.create({
   bar: {
     flexDirection: 'row',
     alignItems: 'center',
-    height: 64,
+    height: 72,
     paddingHorizontal: 6,
-    borderRadius: 32,
+    borderRadius: 36,
     backgroundColor: COLORS.card,
     borderWidth: 1,
     borderColor: COLORS.border,
@@ -140,26 +148,26 @@ const styles = StyleSheet.create({
     shadowRadius: 14,
     elevation: 8,
   },
-  item: { flex: 1, alignItems: 'center', justifyContent: 'center', height: '100%' },
-  itemFocused: { flex: 2 },
+  item: { flex: 1, alignItems: 'center', justifyContent: 'center', height: '100%', gap: 2 },
   pill: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
-    height: 44,
-    minWidth: 44,
-    paddingHorizontal: 10,
-    borderRadius: 22,
+    width: 56,
+    height: 34,
+    borderRadius: 17,
+    overflow: 'hidden',
   },
-  pillFocused: { backgroundColor: COLORS.primary, paddingHorizontal: 14 },
-  label: { color: '#FFFFFF', fontSize: FONT.small, fontWeight: '700' },
-  scanSlot: { flex: 1.3, alignItems: 'center' },
+  pillFocused: { backgroundColor: COLORS.primary },
+  label: { fontSize: 11, fontWeight: '600', color: COLORS.textSecondary },
+  labelFocused: { color: COLORS.primary, fontWeight: '800' },
+  scanLabel: { position: 'absolute', bottom: 8 },
+  scanSlot: { flex: 1, height: '100%', alignItems: 'center' },
   scanButton: {
     width: 62,
     height: 62,
     borderRadius: 31,
-    marginTop: -30,
+    marginTop: -36,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: COLORS.primary,
