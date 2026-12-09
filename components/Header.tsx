@@ -8,10 +8,10 @@ export default function Header({ title }: Props) {
   return (
     <View style={styles.container}>
       <Image
-        source={require('@/assets/images/zib-logo.png')}
+        source={require('@/assets/images/tapin-logo.png')}
         style={styles.logo}
         resizeMode="contain"
-        accessibilityLabel="ZIB logo"
+        accessibilityLabel="TapIn logo"
       />
       <Text style={styles.title}>{title}</Text>
     </View>
@@ -30,8 +30,9 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   title: {
-    fontSize: 24,
+    fontSize: 20,
     fontWeight: '700',
     color: COLORS.textPrimary,
+    textAlign: 'center',
   },
 });

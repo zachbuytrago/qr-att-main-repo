@@ -116,7 +116,7 @@ export default function RegisterScreen() {
             showsVerticalScrollIndicator={false}
           >
             <View style={styles.headerContainer}>
-              <Header title="ZIB QR Attendance" />
+              <Header title="Smart QR Campus Attendance" />
             </View>
 
             <FadeIn>
