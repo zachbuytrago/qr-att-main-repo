@@ -2,6 +2,15 @@ import { supabase } from './supabase';
 
 export type EventStatus = 'open' | 'closed';
 
+/** How students can check in: rotating QR on their phone, the RFID kiosk, or both. */
+export type CheckinMode = 'qr' | 'kiosk' | 'both';
+
+export const CHECKIN_MODE_LABEL: Record<CheckinMode, string> = {
+  qr: 'QR only',
+  kiosk: 'Kiosk only',
+  both: 'QR + Kiosk',
+};
+
 export type Event = {
   eventId: string;
   title: string;
@@ -12,6 +21,7 @@ export type Event = {
   graceMinutes?: number;
   /** Program codes that may attend. Empty = all programs. */
   targetPrograms?: string[];
+  checkinMode?: CheckinMode;
 };
 
 export type CloudEvent = {
@@ -25,6 +35,8 @@ export type CloudEvent = {
   grace_minutes: number;
   /** Empty array = open to all programs. */
   target_programs: string[];
+  /** 'qr' | 'kiosk' | 'both' (default 'both'). */
+  checkin_mode: CheckinMode;
   status: EventStatus;
   created_by: string | null;
   created_at: string;
@@ -53,6 +65,7 @@ export async function createEvent(
       description: event.description?.trim() || null,
       grace_minutes: event.graceMinutes ?? 15,
       target_programs: event.targetPrograms ?? [],
+      checkin_mode: event.checkinMode ?? 'both',
       created_by: user?.id ?? null,
     }
   );
@@ -71,6 +84,7 @@ export type EventUpdate = {
   description?: string;
   graceMinutes?: number;
   targetPrograms?: string[];
+  checkinMode?: CheckinMode;
 };
 
 export async function updateEvent(
@@ -88,6 +102,7 @@ export async function updateEvent(
 
   if (updates.graceMinutes !== undefined) payload.grace_minutes = updates.graceMinutes;
   if (updates.targetPrograms !== undefined) payload.target_programs = updates.targetPrograms;
+  if (updates.checkinMode !== undefined) payload.checkin_mode = updates.checkinMode;
 
   const { error } = await supabase.from('events').update(payload).eq('id', eventId);
   return { error: error?.message ?? null };
@@ -122,6 +137,36 @@ export async function getAllEventsForAdmin(): Promise<CloudEvent[]> {
 
   if (error) throw new Error(error.message);
   return (data ?? []) as CloudEvent[];
+}
+
+/* ------------------------------------------------------------------ */
+/* Kiosk (RFID gate): which event do card taps count for?               */
+/* ------------------------------------------------------------------ */
+
+/** The event the kiosk is currently set to, or null. Staff can read this. */
+export async function getKioskEventId(): Promise<string | null> {
+  const { data, error } = await supabase
+    .from('gate_settings')
+    .select('kiosk_event_id')
+    .maybeSingle();
+  if (error || !data) return null;
+  return (data as { kiosk_event_id: string | null }).kiosk_event_id ?? null;
+}
+
+export type KioskSetResult = { ok: boolean; code: string; message: string };
+
+/** Point the kiosk at an event (or pass null to clear it). The database checks the rules. */
+export async function setKioskEvent(eventId: string | null): Promise<KioskSetResult> {
+  const { data, error } = await supabase.rpc('set_kiosk_event', { p_event_id: eventId });
+  if (error || !data) {
+    return { ok: false, code: 'network', message: 'Could not reach the server. Try again.' };
+  }
+  const res = data as { ok: boolean; code?: string; message?: string };
+  return {
+    ok: !!res.ok,
+    code: res.code ?? (res.ok ? 'ok' : 'error'),
+    message: res.message ?? (res.ok ? 'Done.' : 'Something went wrong.'),
+  };
 }
 
 export async function rotateEventSecret(eventId: string): Promise<{ error: string | null }> {

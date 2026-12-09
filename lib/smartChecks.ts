@@ -1,4 +1,10 @@
-import { attendanceRate, lateRate, type AdminAnalytics } from './analytics';
+import {
+  attendanceRate,
+  lateRate,
+  uniformCoverage,
+  uniformRate,
+  type AdminAnalytics,
+} from './analytics';
 
 /**
  * "Smart checks": plain, rule-based flags computed from the analytics numbers.
@@ -24,6 +30,12 @@ export const THRESHOLDS = {
   minExpected: 5,
   /** A drop of at least this many points over 3 recent events is a decline. */
   trendDrop: 10,
+  /** A program under this uniform-compliance % is flagged. */
+  lowUniform: 80,
+  /** Fewer uniform results than this is too little data to judge. */
+  minUniform: 5,
+  /** Below this % of check-ins having a uniform result is "mostly not checked". */
+  lowCoverage: 50,
 } as const;
 
 const ORDER: Record<CheckSeverity, number> = { alert: 0, watch: 1, good: 2 };
@@ -116,6 +128,36 @@ export function runSmartChecks(data: AdminAnalytics): SmartCheck[] {
       severity: 'watch',
       title: 'Attendance is trending down',
       detail: `Last three events: ${rates.join('% → ')}%.`,
+    });
+  }
+
+  // 5. Uniform compliance (kiosk and teacher marks).
+  for (const p of data.byProgram) {
+    if ((p.uniform_checked ?? 0) < t.minUniform) continue;
+    const u = uniformRate(p);
+    if (u !== null && u < t.lowUniform) {
+      out.push({
+        id: `uniform-${p.program}`,
+        severity: 'watch',
+        title: `${p.program} uniform compliance is ${u}%`,
+        detail: `Below the ${t.lowUniform}% mark (${p.uniform_compliant ?? 0} of ${p.uniform_checked} checked).`,
+      });
+    }
+  }
+
+  // 6. Many check-ins with no uniform result (only when the kiosk is actually in use).
+  const coverage = uniformCoverage(data.totals);
+  if (
+    coverage !== null &&
+    (data.totals.uniform_checked ?? 0) > 0 &&
+    data.totals.attended >= 10 &&
+    coverage < t.lowCoverage
+  ) {
+    out.push({
+      id: 'uniform-coverage',
+      severity: 'watch',
+      title: `${100 - coverage}% of check-ins have no uniform result`,
+      detail: 'Students who check in by QR are "Not checked". Use the kiosk for events where uniform matters.',
     });
   }
 
