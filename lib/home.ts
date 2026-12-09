@@ -18,9 +18,25 @@ export type StudentHomeData = {
   recent: AttendanceRecord[];
 };
 
-function isEligible(event: CloudEvent, program: string | null): boolean {
+/** True when the event is open to everyone or to the student's program. */
+export function isEligible(event: CloudEvent, program: string | null): boolean {
   if (!event.target_programs || event.target_programs.length === 0) return true;
   return !!program && event.target_programs.includes(program);
+}
+
+/** Eligible events that are over (ended or closed) and the student never scanned. */
+export function missedEvents(
+  events: CloudEvent[],
+  attendedIds: string[],
+  program: string | null,
+  now: number = Date.now()
+): CloudEvent[] {
+  const attended = new Set(attendedIds);
+  return events.filter((e) => {
+    if (attended.has(e.id) || !isEligible(e, program)) return false;
+    const state = getEventState(e, now);
+    return state === 'ended' || state === 'closed';
+  });
 }
 
 export async function loadStudentHome(
@@ -41,10 +57,7 @@ export async function loadStudentHome(
     eligible.find((e) => !attended.has(e.id) && getEventState(e, now) === 'ongoing') ?? null;
   const nextEvent = eligible.find((e) => getEventState(e, now) === 'upcoming') ?? null;
 
-  const absent = eligible.filter((e) => {
-    const state = getEventState(e, now);
-    return !attended.has(e.id) && (state === 'ended' || state === 'closed');
-  }).length;
+  const absent = missedEvents(eventsRes.events, eventsRes.attendedIds, program, now).length;
 
   const late = history.filter((h) => h.status === 'late').length;
   const present = history.length - late;

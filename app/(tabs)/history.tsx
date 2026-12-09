@@ -7,6 +7,7 @@ import {
   Modal,
   Pressable,
   ScrollView,
+  SectionList,
   StyleSheet,
   Text,
   TextInput,
@@ -16,6 +17,10 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { COLORS } from '@/constants/colors';
 import KeyboardAvoid from '@/components/KeyboardAvoid';
+import Badge from '@/components/ui/Badge';
+import EmptyState from '@/components/ui/EmptyState';
+import FadeIn from '@/components/ui/FadeIn';
+import StatCard from '@/components/ui/StatCard';
 import {
   getEventStats,
   getMissingStudents,
@@ -26,7 +31,8 @@ import {
 } from '@/lib/attendance';
 import { useAuth } from '@/lib/auth';
 import { getAttendanceHistory, type AttendanceRecord } from '@/lib/attendance';
-import { getEventState, type EventState } from '@/lib/events';
+import { getEventState, getEventsForStudent, type CloudEvent, type EventState } from '@/lib/events';
+import { missedEvents } from '@/lib/home';
 import { formatDateOnly, formatDateTime12, formatTime12 } from '@/lib/format';
 import { getProfile, type Role } from '@/lib/profiles';
 import { programLabel, targetLabel } from '@/lib/programs';
@@ -38,6 +44,9 @@ export default function HistoryScreen() {
 
   const [role, setRole] = useState<Role | null>(null);
   const [studentRecords, setStudentRecords] = useState<AttendanceRecord[]>([]);
+  // Events the student was expected at but never scanned (ended or closed).
+  const [missed, setMissed] = useState<CloudEvent[]>([]);
+  const [stuFilter, setStuFilter] = useState<'all' | 'present' | 'late' | 'missed'>('all');
   const [teacherEvents, setTeacherEvents] = useState<TeacherEventAttendance[]>([]);
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<'all' | EventState>('all');
@@ -74,8 +83,16 @@ export default function HistoryScreen() {
         setTeacherEvents(events);
         setStudentRecords([]);
       } else {
-        const records = await getAttendanceHistory(user.id);
+        const [records, eventsRes] = await Promise.all([
+          getAttendanceHistory(user.id),
+          getEventsForStudent(user.id),
+        ]);
         setStudentRecords(records);
+        setMissed(
+          eventsRes.error
+            ? []
+            : missedEvents(eventsRes.events, eventsRes.attendedIds, profile?.program ?? null)
+        );
         setTeacherEvents([]);
       }
       setLoadError(null);
@@ -179,6 +196,48 @@ export default function HistoryScreen() {
         kind: a.status === 'late' ? ('late' as const) : ('present' as const),
       }));
   }, [selected, attQuery, attFilter, missing]);
+
+  type StudentRow = {
+    key: string;
+    title: string;
+    code: string;
+    when: string | null;
+    kind: 'present' | 'late' | 'missed';
+  };
+
+  // One list of check-ins + missed events, filtered, then grouped by month.
+  const studentSections = useMemo(() => {
+    const rows: StudentRow[] = [
+      ...studentRecords.map((r) => ({
+        key: `a-${r.id}`,
+        title: r.eventTitle,
+        code: r.eventId,
+        when: r.scannedAt,
+        kind: r.status === 'late' ? ('late' as const) : ('present' as const),
+      })),
+      ...missed.map((e) => ({
+        key: `m-${e.id}`,
+        title: e.title,
+        code: e.event_code,
+        when: e.start_time,
+        kind: 'missed' as const,
+      })),
+    ]
+      .filter((r) => stuFilter === 'all' || r.kind === stuFilter)
+      .filter((r) => !q || `${r.title} ${r.code}`.toLowerCase().includes(q))
+      .sort((a, b) => (b.when ? Date.parse(b.when) : 0) - (a.when ? Date.parse(a.when) : 0));
+
+    const sections: { title: string; data: StudentRow[] }[] = [];
+    rows.forEach((r) => {
+      const title = r.when
+        ? new Date(r.when).toLocaleDateString('en-US', { month: 'long', year: 'numeric' })
+        : 'No date';
+      const last = sections[sections.length - 1];
+      if (last && last.title === title) last.data.push(r);
+      else sections.push({ title, data: [r] });
+    });
+    return sections;
+  }, [studentRecords, missed, stuFilter, q]);
 
   const openEvent = (id: string) => {
     setAttQuery('');
@@ -511,42 +570,119 @@ export default function HistoryScreen() {
   }
 
   /* -------------------------- Student view -------------------------- */
-  return (
-    <View style={styles.container}>
-      <Text style={styles.title}>Attendance History</Text>
+  const lateCount = studentRecords.filter((r) => r.status === 'late').length;
+  const presentCount = studentRecords.length - lateCount;
+  const expectedTotal = studentRecords.length + missed.length;
+  const rate = expectedTotal > 0 ? Math.round((studentRecords.length / expectedTotal) * 100) : null;
+  const stuChips: { value: typeof stuFilter; label: string }[] = [
+    { value: 'all', label: `All (${expectedTotal})` },
+    { value: 'present', label: `Present (${presentCount})` },
+    { value: 'late', label: `Late (${lateCount})` },
+    { value: 'missed', label: `Missed (${missed.length})` },
+  ];
 
-      {studentRecords.length === 0 ? (
-        <Text style={styles.subtitle}>
-          No records yet. Scan a QR code to register your attendance.
-        </Text>
-      ) : (
-        <FlatList
-          data={studentRecords}
-          keyExtractor={(item) => String(item.id)}
-          contentContainerStyle={styles.list}
-          renderItem={({ item }) => (
-            <View style={styles.card}>
-              <Text style={styles.eventTitle}>{item.eventTitle}</Text>
-              <View style={styles.badgeRow}>
-                <View
-                  style={[
-                    styles.statusPill,
-                    { marginHorizontal: 0 },
-                    item.status === 'late' ? styles.pillLate : styles.pillPresent,
-                  ]}
-                >
-                  <Text style={styles.statusPillText}>
-                    {item.status === 'late' ? 'Late' : 'Present'}
-                  </Text>
-                </View>
-              </View>
-              <Text style={styles.eventMeta}>{item.eventId}</Text>
-              <Text style={styles.eventMeta}>{formatDateTime12(item.scannedAt)}</Text>
+  return (
+    <KeyboardAvoid>
+    <View style={styles.container}>
+      <SectionList
+        sections={studentSections}
+        keyExtractor={(item) => item.key}
+        contentContainerStyle={styles.list}
+        keyboardShouldPersistTaps="handled"
+        stickySectionHeadersEnabled={false}
+        showsVerticalScrollIndicator={false}
+        ListHeaderComponent={
+          <FadeIn>
+            <Text style={styles.title}>Attendance History</Text>
+            <View style={styles.stuStats}>
+              <StatCard label="Present" value={presentCount} icon="checkmark-circle-outline" color="#2E7D5B" />
+              <StatCard label="Late" value={lateCount} icon="time-outline" color="#C77700" />
+              <StatCard label="Missed" value={missed.length} icon="close-circle-outline" color={COLORS.danger} />
             </View>
-          )}
-        />
-      )}
+            {rate !== null && (
+              <View style={styles.stuRate}>
+                <View style={styles.stuRateTrack}>
+                  <View style={[styles.stuRateFill, { width: `${rate}%` }]} />
+                </View>
+                <Text style={styles.evMeta}>{rate}% of your events attended</Text>
+              </View>
+            )}
+
+            <View style={[styles.evSearchBox, { marginTop: 14 }]}>
+              <Ionicons name="search-outline" size={18} color={COLORS.textSecondary} />
+              <TextInput
+                style={styles.evSearchInput}
+                value={query}
+                onChangeText={setQuery}
+                placeholder="Search event title or code"
+                placeholderTextColor={COLORS.textSecondary}
+                autoCapitalize="none"
+                autoCorrect={false}
+              />
+              {query.length > 0 && (
+                <Pressable onPress={() => setQuery('')} hitSlop={8}>
+                  <Ionicons name="close-circle" size={18} color={COLORS.textSecondary} />
+                </Pressable>
+              )}
+            </View>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.evChipRow}
+              keyboardShouldPersistTaps="handled"
+            >
+              {stuChips.map((c) => (
+                <Pressable
+                  key={c.value}
+                  style={[styles.evChip, stuFilter === c.value && styles.evChipActive]}
+                  onPress={() => setStuFilter(c.value)}
+                >
+                  <Text style={[styles.evChipText, stuFilter === c.value && styles.evChipTextActive]}>
+                    {c.label}
+                  </Text>
+                </Pressable>
+              ))}
+            </ScrollView>
+          </FadeIn>
+        }
+        renderSectionHeader={({ section }) => (
+          <Text style={styles.stuMonth}>{section.title}</Text>
+        )}
+        renderItem={({ item }) => (
+          <View style={styles.stuRow}>
+            <View style={styles.evBody}>
+              <Text style={styles.evTitle} numberOfLines={2}>
+                {item.title}
+              </Text>
+              <Text style={styles.evMeta}>
+                {item.when
+                  ? item.kind === 'missed'
+                    ? `Started ${formatDateTime12(item.when)}`
+                    : `Scanned ${formatDateTime12(item.when)}`
+                  : 'No date'}
+              </Text>
+              <Text style={styles.evMeta}>Code {item.code}</Text>
+            </View>
+            <Badge
+              label={item.kind === 'late' ? 'Late' : item.kind === 'missed' ? 'Missed' : 'Present'}
+              tone={item.kind === 'late' ? 'late' : item.kind === 'missed' ? 'absent' : 'present'}
+            />
+          </View>
+        )}
+        ListEmptyComponent={
+          expectedTotal === 0 ? (
+            <EmptyState
+              icon="qr-code-outline"
+              title="No records yet"
+              text="Scan an event's QR code to record your attendance."
+            />
+          ) : (
+            <EmptyState icon="search-outline" title="Nothing matches" text="Try another search or filter." />
+          )
+        }
+      />
     </View>
+    </KeyboardAvoid>
   );
 }
 
@@ -602,6 +738,30 @@ function shortId(id: string) {
 }
 
 const styles = StyleSheet.create({
+  // ---- student history ----
+  stuStats: { flexDirection: 'row', gap: 8, marginTop: 4 },
+  stuRate: { marginTop: 12, gap: 6 },
+  stuRateTrack: { height: 8, borderRadius: 4, backgroundColor: COLORS.border, overflow: 'hidden' },
+  stuRateFill: { height: 8, backgroundColor: COLORS.primary },
+  stuMonth: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: COLORS.textSecondary,
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+    marginTop: 18,
+    marginBottom: 8,
+  },
+  stuRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: COLORS.card,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    padding: 12,
+    marginBottom: 8,
+  },
   // ---- staff event list ----
   evNote: { fontSize: 13, color: COLORS.textSecondary, marginBottom: 10 },
   evSearchBox: {
