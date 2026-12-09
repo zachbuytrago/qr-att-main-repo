@@ -76,7 +76,17 @@ const QUICK_END_OPTIONS = [
 
 type EditTarget = 'start' | 'end';
 
-const ALL_PAGE_SIZE = 20;
+const SECTION_PAGE = 10;
+
+type SectionKey = 'live' | 'upcoming' | 'past';
+
+const SECTIONS: { key: SectionKey; label: string; empty: string; defaultOpen: boolean }[] = [
+  { key: 'live', label: 'Live now', empty: 'No event is running right now.', defaultOpen: true },
+  { key: 'upcoming', label: 'Upcoming', empty: 'No upcoming events.', defaultOpen: true },
+  { key: 'past', label: 'Past & closed', empty: 'No past events yet.', defaultOpen: false },
+];
+
+const startMs = (e: CloudEvent) => (e.start_time ? new Date(e.start_time).getTime() : 0);
 
 export default function TeacherScreen() {
   const { user } = useAuth();
@@ -162,7 +172,11 @@ export default function TeacherScreen() {
   const [allError, setAllError] = useState<string | null>(null);
   const [creatorNames, setCreatorNames] = useState<Record<string, string>>({});
   const [allSearch, setAllSearch] = useState('');
-  const [allLimit, setAllLimit] = useState(ALL_PAGE_SIZE);
+  const [myQuery, setMyQuery] = useState('');
+  // Collapsible Live / Upcoming / Past sections and their "show more" limits,
+  // keyed like 'list-past' or 'all-upcoming'.
+  const [openSections, setOpenSections] = useState<Record<string, boolean>>({});
+  const [sectionLimits, setSectionLimits] = useState<Record<string, number>>({});
 
   const loadAllEvents = useCallback(async () => {
     try {
@@ -478,6 +492,80 @@ export default function TeacherScreen() {
           </View>
   );
 
+  /** Splits events into Live / Upcoming / Past, each sorted the useful way. */
+  const groupEvents = (list: CloudEvent[]): Record<SectionKey, CloudEvent[]> => {
+    const groups: Record<SectionKey, CloudEvent[]> = { live: [], upcoming: [], past: [] };
+    list.forEach((e) => {
+      const state = getEventState(e, now);
+      if (state === 'ongoing') groups.live.push(e);
+      else if (state === 'upcoming') groups.upcoming.push(e);
+      else groups.past.push(e);
+    });
+    groups.live.sort((a, b) => startMs(a) - startMs(b));
+    groups.upcoming.sort((a, b) => startMs(a) - startMs(b));
+    groups.past.sort((a, b) => startMs(b) - startMs(a));
+    return groups;
+  };
+
+  const renderGroups = (list: CloudEvent[], from: 'list' | 'all') => {
+    const groups = groupEvents(list);
+    return SECTIONS.map(({ key, label, empty, defaultOpen }) => {
+      const items = groups[key];
+      const id = `${from}-${key}`;
+      const open = openSections[id] ?? defaultOpen;
+      const limit = sectionLimits[id] ?? SECTION_PAGE;
+      return (
+        <View key={id} style={styles.groupBlock}>
+          <Pressable
+            style={styles.groupHeader}
+            onPress={() => setOpenSections((s) => ({ ...s, [id]: !open }))}
+            accessibilityRole="button"
+            accessibilityState={{ expanded: open }}
+            accessibilityLabel={`${label}, ${items.length} events`}
+          >
+            <Ionicons
+              name={open ? 'chevron-down' : 'chevron-forward'}
+              size={18}
+              color={COLORS.textPrimary}
+            />
+            <Text style={styles.groupTitle}>{label}</Text>
+            <View style={styles.groupCount}>
+              <Text style={styles.groupCountText}>{items.length}</Text>
+            </View>
+          </Pressable>
+          {open &&
+            (items.length === 0 ? (
+              <Text style={styles.groupEmpty}>{empty}</Text>
+            ) : (
+              <>
+                {items.slice(0, limit).map((event) => renderEventCard(event, from))}
+                {items.length > limit && (
+                  <Pressable
+                    style={styles.showMoreButton}
+                    onPress={() => setSectionLimits((s) => ({ ...s, [id]: limit + SECTION_PAGE }))}
+                  >
+                    <Text style={styles.showMoreText}>
+                      Show more ({items.length - limit} left)
+                    </Text>
+                  </Pressable>
+                )}
+              </>
+            ))}
+        </View>
+      );
+    });
+  };
+
+  const filteredMine = (() => {
+    const q = myQuery.trim().toLowerCase();
+    if (!q) return myEvents;
+    return myEvents.filter((e) =>
+      `${e.title} ${e.event_code} ${e.venue ?? ''} ${targetLabel(e.target_programs)}`
+        .toLowerCase()
+        .includes(q)
+    );
+  })();
+
   const filteredAll = (() => {
     const q = allSearch.trim().toLowerCase();
     if (!q) return allEvents;
@@ -757,10 +845,31 @@ export default function TeacherScreen() {
         </Pressable>
       ) : myEvents.length === 0 ? (
         <Text style={styles.subtitle}>
-          You haven't created any events yet. Use the form above.
+          You haven't created any events yet. Tap "+ New Event" to create one.
         </Text>
       ) : (
-        myEvents.map((event) => renderEventCard(event, 'list'))
+        <>
+          <View style={styles.searchBox}>
+            <Ionicons name="search-outline" size={18} color={COLORS.textSecondary} />
+            <TextInput
+              style={styles.searchInput}
+              value={myQuery}
+              onChangeText={(t) => {
+                setMyQuery(t);
+                setSectionLimits({});
+              }}
+              placeholder="Search title, code, venue or program"
+              placeholderTextColor={COLORS.textSecondary}
+              autoCapitalize="none"
+              autoCorrect={false}
+            />
+          </View>
+          {filteredMine.length === 0 ? (
+            <Text style={styles.subtitle}>No events match your search.</Text>
+          ) : (
+            renderGroups(filteredMine, 'list')
+          )}
+        </>
       )}
         </>
       )}
@@ -779,7 +888,7 @@ export default function TeacherScreen() {
               value={allSearch}
               onChangeText={(t) => {
                 setAllSearch(t);
-                setAllLimit(ALL_PAGE_SIZE);
+                setSectionLimits({});
               }}
               placeholder="Search title, code, venue or creator"
               placeholderTextColor={COLORS.textSecondary}
@@ -799,19 +908,7 @@ export default function TeacherScreen() {
           ) : filteredAll.length === 0 ? (
             <Text style={styles.subtitle}>No events found.</Text>
           ) : (
-            <>
-              {filteredAll.slice(0, allLimit).map((event) => renderEventCard(event, 'all'))}
-              {filteredAll.length > allLimit && (
-                <Pressable
-                  style={styles.showMoreButton}
-                  onPress={() => setAllLimit((n) => n + ALL_PAGE_SIZE)}
-                >
-                  <Text style={styles.showMoreText}>
-                    Show more ({filteredAll.length - allLimit} left)
-                  </Text>
-                </Pressable>
-              )}
-            </>
+            renderGroups(filteredAll, 'all')
           )}
         </>
       )}
@@ -1141,6 +1238,22 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.border,
     marginVertical: 24,
   },
+  groupBlock: { marginBottom: 8 },
+  groupHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingVertical: 10,
+  },
+  groupTitle: { fontSize: 16, fontWeight: '700', color: COLORS.textPrimary },
+  groupCount: {
+    backgroundColor: COLORS.border,
+    borderRadius: 999,
+    paddingHorizontal: 8,
+    paddingVertical: 1,
+  },
+  groupCountText: { fontSize: 12, fontWeight: '700', color: COLORS.textPrimary },
+  groupEmpty: { fontSize: 13, color: COLORS.textSecondary, marginBottom: 8, marginLeft: 24 },
   eventCard: {
     backgroundColor: COLORS.card,
     borderRadius: 14,
