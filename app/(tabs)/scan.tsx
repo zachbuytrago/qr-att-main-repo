@@ -1,6 +1,5 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { CameraView, scanFromURLAsync, useCameraPermissions } from 'expo-camera';
-import * as ImagePicker from 'expo-image-picker';
+import { CameraView, useCameraPermissions } from 'expo-camera';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
@@ -19,7 +18,6 @@ export default function ScanScreen() {
   const [scanned, setScanned] = useState(false);
   // null while checking; set once the server (or the image reader) answers.
   const [result, setResult] = useState<RegisterResult | null>(null);
-  const [importing, setImporting] = useState(false);
   const { user } = useAuth();
   const { role, loading: roleLoading } = useRole();
 
@@ -78,37 +76,8 @@ const handleScanAgain = () => {
   setResult(null);
 };
 
-const showImageError = (message: string) => {
-  setScanned(true);
-  setResult({ success: false, code: 'no_qr', message });
-};
-
-const handleImportImage = async () => {
-  if (importing) return;
-  setResult(null);
-
-  try {
-    const picked = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ['images'],
-      quality: 1,
-    });
-    if (picked.canceled || !picked.assets?.length) return;
-
-    setImporting(true);
-    const results = await scanFromURLAsync(picked.assets[0].uri, ['qr']);
-
-    if (!results.length) {
-      showImageError('No QR code found in that image. Try a clearer, closer picture.');
-      return;
-    }
-
-    handleBarcodeScanned({ data: results[0].data });
-  } catch {
-    showImageError('Could not read that image. Please try another one.');
-  } finally {
-    setImporting(false);
-  }
-};
+// Gallery import is intentionally removed: the QR rotates every 15 seconds,
+// so it must be scanned live from the teacher's screen, never from a saved image.
 
   const checking = scanned && !result;
   // Frame corners take the result's color: green / orange / red.
@@ -155,22 +124,7 @@ const handleImportImage = async () => {
             router.push('/(tabs)/profile');
           }}
         />
-      ) : (
-        <Pressable
-          style={({ pressed }) => [
-            styles.galleryPill,
-            pressed && styles.galleryPillPressed,
-            importing && styles.galleryPillDisabled,
-          ]}
-          onPress={handleImportImage}
-          disabled={importing}
-        >
-          <Ionicons name="image-outline" size={18} color="#FFFFFF" />
-          <Text style={styles.galleryText}>
-            {importing ? 'Reading image...' : 'Gallery'}
-          </Text>
-        </Pressable>
-      )}
+      ) : null}
     </View>
   );
 }
@@ -236,21 +190,6 @@ const styles = StyleSheet.create({
   },
 
   /* Gallery button (small, floating) */
-  galleryPill: {
-    position: 'absolute',
-    bottom: 28,
-    alignSelf: 'center',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingVertical: 10,
-    paddingHorizontal: 18,
-    borderRadius: 999,
-    backgroundColor: 'rgba(0,0,0,0.6)',
-  },
-  galleryPillPressed: { opacity: 0.7 },
-  galleryPillDisabled: { opacity: 0.5 },
-  galleryText: { color: '#FFFFFF', fontSize: 14, fontWeight: '600' },
 
   centered: {
     flex: 1,
