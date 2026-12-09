@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 
+import SmartChecks from '@/components/SmartChecks';
 import { COLORS } from '@/constants/colors';
 import {
   attendanceRate,
@@ -9,6 +10,7 @@ import {
   type AdminAnalytics,
   type EventAnalytics,
 } from '@/lib/analytics';
+import { runSmartChecks } from '@/lib/smartChecks';
 
 const LATE_COLOR = '#C77700'; // same "Late" color as the attendance pills
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -73,6 +75,7 @@ export default function AnalyticsPanel({ refreshKey }: Props) {
     );
   }
 
+  const checks = runSmartChecks(data);
   const overall = attendanceRate(data.totals);
   const overallLate = lateRate(data.totals);
   const picked: EventAnalytics | null =
@@ -91,6 +94,8 @@ export default function AnalyticsPanel({ refreshKey }: Props) {
         {data.totals.attended} of {data.totals.expected} expected check-ins across past and
         ongoing events.
       </Text>
+
+      <SmartChecks checks={checks} />
 
       {/* ---------------- Attendance by program ---------------- */}
       <Section title="Attendance by program">
