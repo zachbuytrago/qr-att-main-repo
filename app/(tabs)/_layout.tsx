@@ -2,6 +2,7 @@ import { Redirect, Tabs, useSegments } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 
+import TabBar from '@/components/ui/TabBar';
 import { COLORS } from '@/constants/colors';
 import { canAccessTab, useNavRole, type TabName } from '@/lib/role';
 
@@ -26,6 +27,9 @@ export default function TabLayout() {
 
   return (
     <Tabs
+      tabBar={(props) => (
+        <TabBar state={props.state} navigation={props.navigation as any} role={role} />
+      )}
       screenOptions={{
         tabBarActiveTintColor: COLORS.primary,
         tabBarInactiveTintColor: COLORS.textSecondary,

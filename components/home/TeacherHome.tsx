@@ -2,6 +2,7 @@ import { router } from 'expo-router';
 import { StyleSheet, Text, View } from 'react-native';
 
 import AppButton from '@/components/AppButton';
+import Button from '@/components/ui/Button';
 import LiveCounts from '@/components/LiveCounts';
 import Badge from '@/components/ui/Badge';
 import Card from '@/components/ui/Card';
@@ -113,13 +114,8 @@ export default function TeacherHome({ userId, approved, reloadKey, onSettled }: 
       )}
 
       <View style={styles.actions}>
-        <AppButton
-          theme="primary"
-          title="Create or manage events"
-          icon="add-circle-outline"
-          onPress={() => router.push('/teacher')}
-        />
-        <AppButton title="Attendance records" icon="time-outline" onPress={() => router.push('/history')} />
+        <Button grow variant="primary" icon="add-circle-outline" title="Events" onPress={() => router.push('/teacher')} />
+        <Button grow icon="time-outline" title="Records" onPress={() => router.push('/history')} />
       </View>
     </View>
   );
@@ -131,5 +127,5 @@ const styles = StyleSheet.create({
   statsRow: { flexDirection: 'row', gap: SPACING.sm },
   eventTitle: { fontSize: FONT.title, fontWeight: '700', color: COLORS.textPrimary, marginTop: SPACING.sm },
   meta: { fontSize: FONT.small, color: COLORS.textSecondary, marginTop: 2 },
-  actions: { marginTop: SPACING.lg },
+  actions: { flexDirection: 'row', gap: SPACING.sm, marginTop: SPACING.lg },
 });

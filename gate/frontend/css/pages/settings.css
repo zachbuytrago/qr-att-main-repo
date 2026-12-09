@@ -74,8 +74,8 @@
   height: 72px;
   flex-shrink: 0;
   border-radius: 50%;
-  background: linear-gradient(135deg, #0075FF, #21D4FD);
-  box-shadow: 0 0 18px rgba(0, 117, 255, 0.35);
+  background: linear-gradient(135deg, #854442, #BE9B7B);
+  box-shadow: 0 0 18px rgba(133, 68, 66, 0.35);
   color: #fff;
   display: flex;
   align-items: center;

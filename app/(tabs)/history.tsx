@@ -19,7 +19,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { COLORS } from '@/constants/colors';
 import KeyboardAvoid from '@/components/KeyboardAvoid';
 import Badge from '@/components/ui/Badge';
-import type { Tone } from '@/constants/theme';
+import SegmentedControl from '@/components/ui/SegmentedControl';
+import StatusPill, { stripeColor, uniformKind } from '@/components/ui/StatusPill';
+import { SEMANTIC, type Tone } from '@/constants/theme';
 import EmptyState from '@/components/ui/EmptyState';
 import FadeIn from '@/components/ui/FadeIn';
 import StatCard from '@/components/ui/StatCard';
@@ -335,7 +337,7 @@ export default function HistoryScreen() {
     const shown = Math.min(limit, filteredEvents.length);
     const chips: { value: 'all' | EventState; label: string }[] = [
       { value: 'all', label: 'All' },
-      { value: 'ongoing', label: STATE_LABEL.ongoing },
+      { value: 'ongoing', label: 'Live' },
       { value: 'upcoming', label: STATE_LABEL.upcoming },
       { value: 'ended', label: STATE_LABEL.ended },
       { value: 'closed', label: STATE_LABEL.closed },
@@ -386,24 +388,7 @@ export default function HistoryScreen() {
               )}
             </View>
 
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.evChipRow}
-              keyboardShouldPersistTaps="handled"
-            >
-              {chips.map((c) => (
-                <Pressable
-                  key={c.value}
-                  style={[styles.evChip, filter === c.value && styles.evChipActive]}
-                  onPress={() => pickFilter(c.value)}
-                >
-                  <Text style={[styles.evChipText, filter === c.value && styles.evChipTextActive]}>
-                    {c.label}
-                  </Text>
-                </Pressable>
-              ))}
-            </ScrollView>
+            <SegmentedControl style={styles.segments} options={chips} value={filter} onChange={pickFilter} />
 
             <Text style={styles.evResultCount}>
               {filteredEvents.length === 0
@@ -528,28 +513,17 @@ export default function HistoryScreen() {
                 </Text>
               )}
 
-              <View style={styles.evChipRow}>
-                {(
-                  [
-                    { value: 'all', label: `All (${selected.attendeeCount})` },
-                    { value: 'present', label: `Present (${presentTotal})` },
-                    { value: 'late', label: `Late (${lateTotal})` },
-                    { value: 'absent', label: `${absentLabel} (${missing.length})` },
-                  ] as const
-                ).map((c) => (
-                  <Pressable
-                    key={c.value}
-                    style={[styles.evChip, attFilter === c.value && styles.evChipActive]}
-                    onPress={() => setAttFilter(c.value)}
-                  >
-                    <Text
-                      style={[styles.evChipText, attFilter === c.value && styles.evChipTextActive]}
-                    >
-                      {c.label}
-                    </Text>
-                  </Pressable>
-                ))}
-              </View>
+              <SegmentedControl
+                style={styles.segments}
+                options={[
+                  { value: 'all', label: 'All', count: selected.attendeeCount },
+                  { value: 'present', label: 'Present', count: presentTotal },
+                  { value: 'late', label: 'Late', count: lateTotal },
+                  { value: 'absent', label: absentLabel, count: missing.length },
+                ]}
+                value={attFilter}
+                onChange={setAttFilter}
+              />
 
               <View style={[styles.evSearchBox, { marginTop: 10 }]}>
                 <Ionicons name="search-outline" size={18} color={COLORS.textSecondary} />
@@ -588,7 +562,11 @@ export default function HistoryScreen() {
                 }
                 renderItem={({ item: r, index }) => (
                   <Pressable
-                    style={[styles.shRow, index > 0 && styles.evRowDivider]}
+                    style={[
+                      styles.shRow,
+                      index > 0 && styles.evRowDivider,
+                      { borderLeftColor: stripeColor(r.kind === 'absent' ? 'absent' : uniformKind(r.uniform)) },
+                    ]}
                     onPress={() => markUniform(r)}
                     disabled={r.kind === 'absent'}
                   >
@@ -602,28 +580,11 @@ export default function HistoryScreen() {
                       </Text>
                     </View>
                     <View style={styles.shBadges}>
-                      {r.kind !== 'absent' && (
-                        <Badge
-                          label={
-                            r.uniform === 'compliant'
-                              ? 'In uniform'
-                              : r.uniform === 'noncompliant'
-                              ? 'Not in uniform'
-                              : 'Not checked'
-                          }
-                          tone={
-                            r.uniform === 'compliant'
-                              ? 'present'
-                              : r.uniform === 'noncompliant'
-                              ? 'absent'
-                              : 'closed'
-                          }
-                        />
-                      )}
-                      <Badge
-                        label={r.kind === 'late' ? 'Late' : r.kind === 'absent' ? absentLabel : 'Present'}
-                        tone={r.kind === 'late' ? 'late' : r.kind === 'absent' ? 'absent' : 'present'}
+                      <StatusPill
+                        kind={r.kind === 'late' ? 'late' : r.kind === 'absent' ? 'absent' : 'present'}
+                        label={r.kind === 'absent' ? absentLabel : undefined}
                       />
+                      {r.kind !== 'absent' && <StatusPill kind={uniformKind(r.uniform)} />}
                     </View>
                   </Pressable>
                 )}
@@ -642,12 +603,15 @@ export default function HistoryScreen() {
   const presentCount = studentRecords.length - lateCount;
   const expectedTotal = studentRecords.length + missed.length;
   const rate = expectedTotal > 0 ? Math.round((studentRecords.length / expectedTotal) * 100) : null;
-  const stuChips: { value: typeof stuFilter; label: string }[] = [
-    { value: 'all', label: `All (${expectedTotal})` },
-    { value: 'present', label: `Present (${presentCount})` },
-    { value: 'late', label: `Late (${lateCount})` },
-    { value: 'missed', label: `Missed (${missed.length})` },
+  const stuChips: { value: typeof stuFilter; label: string; count: number }[] = [
+    { value: 'all', label: 'All', count: expectedTotal },
+    { value: 'present', label: 'Present', count: presentCount },
+    { value: 'late', label: 'Late', count: lateCount },
+    { value: 'missed', label: 'Missed', count: missed.length },
   ];
+  const uniformOk = studentRecords.filter((r) => r.uniform === 'compliant').length;
+  const uniformBad = studentRecords.filter((r) => r.uniform === 'noncompliant').length;
+  const uniformChecked = uniformOk + uniformBad;
 
   return (
     <KeyboardAvoid>
@@ -676,6 +640,37 @@ export default function HistoryScreen() {
               </View>
             )}
 
+            <View
+              style={[
+                styles.uniBanner,
+                uniformChecked === 0
+                  ? styles.uniBannerNone
+                  : uniformBad === 0
+                  ? styles.uniBannerOk
+                  : styles.uniBannerMixed,
+              ]}
+            >
+              <Ionicons
+                name={uniformChecked === 0 ? 'shirt-outline' : 'shirt'}
+                size={28}
+                color={uniformChecked === 0 ? SEMANTIC.neutral : uniformBad === 0 ? SEMANTIC.success : SEMANTIC.warning}
+              />
+              <View style={styles.evBody}>
+                <Text style={styles.uniTitle}>
+                  {uniformChecked === 0
+                    ? 'No uniform checks yet'
+                    : `In uniform ${uniformOk} of ${uniformChecked} checks`}
+                </Text>
+                <Text style={styles.evMeta}>
+                  {uniformChecked === 0
+                    ? 'Tap your ID card at the kiosk to get your uniform checked.'
+                    : uniformBad > 0
+                    ? `${uniformBad} time${uniformBad > 1 ? 's' : ''} not in uniform.`
+                    : 'Every check so far was in uniform.'}
+                </Text>
+              </View>
+            </View>
+
             <View style={[styles.evSearchBox, { marginTop: 14 }]}>
               <Ionicons name="search-outline" size={18} color={COLORS.textSecondary} />
               <TextInput
@@ -693,32 +688,16 @@ export default function HistoryScreen() {
                 </Pressable>
               )}
             </View>
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.evChipRow}
-              keyboardShouldPersistTaps="handled"
-            >
-              {stuChips.map((c) => (
-                <Pressable
-                  key={c.value}
-                  style={[styles.evChip, stuFilter === c.value && styles.evChipActive]}
-                  onPress={() => setStuFilter(c.value)}
-                >
-                  <Text style={[styles.evChipText, stuFilter === c.value && styles.evChipTextActive]}>
-                    {c.label}
-                  </Text>
-                </Pressable>
-              ))}
-            </ScrollView>
+            <SegmentedControl style={styles.segments} options={stuChips} value={stuFilter} onChange={setStuFilter} />
           </FadeIn>
         }
         renderSectionHeader={({ section }) => (
           <Text style={styles.stuMonth}>{section.title}</Text>
         )}
-        renderItem={({ item }) => (
-          <View style={styles.stuRow}>
-            <View style={styles.evBody}>
+        renderItem={({ item }) => {
+          const att = item.kind === 'late' ? 'late' : item.kind === 'missed' ? 'missed' : 'present';
+          return (
+            <View style={[styles.stuRow, { borderLeftColor: stripeColor(att) }]}>
               <Text style={styles.evTitle} numberOfLines={2}>
                 {item.title}
               </Text>
@@ -726,27 +705,16 @@ export default function HistoryScreen() {
                 {item.when
                   ? item.kind === 'missed'
                     ? `Started ${formatDateTime12(item.when)}`
-                    : `${item.method === 'rfid' ? 'Card tap' : 'Scanned'} ${formatDateTime12(item.when)}`
+                    : `${item.method === 'rfid' ? 'Card tap' : 'QR scan'} · ${formatDateTime12(item.when)}`
                   : 'No date'}
               </Text>
-              {item.kind !== 'missed' && (
-                <Text style={styles.evMeta}>
-                  Uniform:{' '}
-                  {item.uniform === 'compliant'
-                    ? 'in uniform'
-                    : item.uniform === 'noncompliant'
-                    ? 'not in uniform'
-                    : 'not checked'}
-                </Text>
-              )}
-              <Text style={styles.evMeta}>Code {item.code}</Text>
+              <View style={styles.stuPills}>
+                <StatusPill kind={att} />
+                {item.kind !== 'missed' && <StatusPill kind={uniformKind(item.uniform)} />}
+              </View>
             </View>
-            <Badge
-              label={item.kind === 'late' ? 'Late' : item.kind === 'missed' ? 'Missed' : 'Present'}
-              tone={item.kind === 'late' ? 'late' : item.kind === 'missed' ? 'absent' : 'present'}
-            />
-          </View>
-        )}
+          );
+        }}
         ListEmptyComponent={
           expectedTotal === 0 ? (
             <EmptyState
@@ -831,15 +799,28 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   stuRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
     backgroundColor: COLORS.card,
-    borderRadius: 12,
+    borderRadius: 14,
     borderWidth: 1,
     borderColor: COLORS.border,
-    padding: 12,
-    marginBottom: 8,
+    borderLeftWidth: 5,
+    padding: 14,
+    marginBottom: 10,
   },
+  stuPills: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 },
+  uniBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    marginTop: 14,
+    padding: 14,
+    borderRadius: 14,
+    borderWidth: 1,
+  },
+  uniBannerOk: { backgroundColor: SEMANTIC.successBg, borderColor: SEMANTIC.success },
+  uniBannerMixed: { backgroundColor: SEMANTIC.warningBg, borderColor: SEMANTIC.warning },
+  uniBannerNone: { backgroundColor: COLORS.card, borderColor: COLORS.border },
+  uniTitle: { fontSize: 15, fontWeight: '800', color: COLORS.textPrimary },
   // ---- staff event list ----
   evNote: { fontSize: 13, color: COLORS.textSecondary, marginBottom: 10 },
   evSearchBox: {
@@ -924,9 +905,16 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: COLORS.border,
   },
-  shRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 12, paddingHorizontal: 14 },
+  shRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    borderLeftWidth: 4,
+  },
   shName: { fontSize: 15, fontWeight: '600', color: COLORS.textPrimary },
-  shBadges: { alignItems: 'flex-end', gap: 4 },
+  shBadges: { alignItems: 'flex-end', gap: 6 },
+  segments: { marginTop: 10 },
 
   statusPill: {
     borderRadius: 999,

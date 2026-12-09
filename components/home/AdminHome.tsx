@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import AppButton from '@/components/AppButton';
+import Button from '@/components/ui/Button';
 import Badge from '@/components/ui/Badge';
 import Card from '@/components/ui/Card';
 import EmptyState from '@/components/ui/EmptyState';
@@ -77,7 +78,7 @@ export default function AdminHome({ reloadKey, onSettled }: Props) {
           </Card>
         ) : (
           <Card>
-            {pending.map((t, i) => (
+            {pending.slice(0, 2).map((t, i) => (
               <View key={t.id} style={[styles.row, i > 0 && styles.rowBorder]}>
                 <View style={styles.rowText}>
                   <Text style={styles.name} numberOfLines={1}>{t.full_name || t.email}</Text>
@@ -106,17 +107,18 @@ export default function AdminHome({ reloadKey, onSettled }: Props) {
                 </View>
               </View>
             ))}
+            {pending.length > 2 && (
+              <Text style={styles.more} onPress={() => router.push('/admin')}>
+                +{pending.length - 2} more waiting · open Admin
+              </Text>
+            )}
           </Card>
         )}
       </FadeIn>
 
       <View style={styles.actions}>
-        <AppButton
-          theme="primary"
-          title="Open admin dashboard"
-          icon="shield-outline"
-          onPress={() => router.push('/admin')}
-        />
+        <Button grow variant="primary" icon="shield-outline" title="Admin" onPress={() => router.push('/admin')} />
+        <Button grow icon="clipboard-outline" title="Events" onPress={() => router.push('/teacher')} />
       </View>
     </View>
   );
@@ -132,11 +134,12 @@ const styles = StyleSheet.create({
   rowActions: { gap: SPACING.sm },
   name: { fontSize: FONT.body, fontWeight: '600', color: COLORS.textPrimary },
   meta: { fontSize: FONT.small, color: COLORS.textSecondary },
-  btn: { paddingVertical: 8, paddingHorizontal: 14, borderRadius: RADII.sm, alignItems: 'center', borderWidth: 1 },
+  btn: { width: 96, height: 36, borderRadius: RADII.sm, alignItems: 'center', justifyContent: 'center', borderWidth: 1 },
   approve: { backgroundColor: COLORS.primary, borderColor: COLORS.primary },
   approveText: { color: COLORS.textOnPrimary, fontWeight: '700', fontSize: FONT.small },
   reject: { backgroundColor: COLORS.card, borderColor: COLORS.danger },
   rejectText: { color: COLORS.danger, fontWeight: '700', fontSize: FONT.small },
   busy: { opacity: 0.5 },
-  actions: { marginTop: SPACING.xl },
+  actions: { flexDirection: 'row', gap: SPACING.sm, marginTop: SPACING.lg },
+  more: { fontSize: FONT.small, fontWeight: '700', color: COLORS.primary, textAlign: 'center', paddingTop: SPACING.sm },
 });

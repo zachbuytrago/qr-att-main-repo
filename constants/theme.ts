@@ -37,3 +37,23 @@ export const TONES: Record<Tone, { fg: string; bg: string }> = {
   closed: { fg: '#6B5B55', bg: '#EFE6DC' },
   info: { fg: COLORS.primary, bg: '#F5E6E4' },
 };
+
+/* ------------------------------------------------------------------ */
+/* Redesign tokens: semantic colors and control sizes                   */
+/* ------------------------------------------------------------------ */
+
+/** Meaningful colors (COLORS.success is brown, so use these for status). */
+export const SEMANTIC = {
+  success: '#2E7D32',
+  successBg: '#E3F1E4',
+  warning: '#B26A00',
+  warningBg: '#FFF0D6',
+  danger: COLORS.danger,
+  dangerBg: '#FBE4E2',
+  neutral: '#6B5B55',
+  neutralBg: '#EFE6DC',
+  primarySoft: '#F5E6E4',
+} as const;
+
+/** Every button / segment / input uses one of these heights. */
+export const CONTROL = { md: 48, sm: 40 } as const;
