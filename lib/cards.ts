@@ -26,6 +26,17 @@ export async function getCardStudentIds(): Promise<Set<string>> {
   return new Set((data ?? []).map((r: any) => r.student_id as string));
 }
 
+/** When this student's card was linked (ISO), or null if they have none. */
+export async function getCardLinkedAt(studentId: string): Promise<string | null> {
+  const { data, error } = await supabase
+    .from('student_cards')
+    .select('linked_at')
+    .eq('student_id', studentId)
+    .maybeSingle();
+  if (error || !data) return null;
+  return (data as { linked_at: string }).linked_at ?? null;
+}
+
 /** Opens a 30 second window: the next unknown card tapped at the kiosk is linked to this student. */
 export async function startCardEnrollment(studentId: string): Promise<CardResult> {
   const { data, error } = await supabase.rpc('start_card_enrollment', { p_student_id: studentId });

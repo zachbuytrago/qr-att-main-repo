@@ -7,6 +7,7 @@ import {
   attendanceRate,
   getAdminAnalytics,
   lateRate,
+  uniformRate,
   type AdminAnalytics,
   type EventAnalytics,
 } from '@/lib/analytics';
@@ -112,6 +113,35 @@ export default function AnalyticsPanel({ refreshKey }: Props) {
           );
         })}
       </Section>
+
+      {/* ---------------- Uniform compliance by program ---------------- */}
+      {data.totals.uniform_checked !== undefined && (
+        <Section
+          title="Uniform compliance by program"
+          subtitle="In-uniform share of check-ins that have a uniform result (kiosk or teacher). QR check-ins stay Not checked."
+        >
+          {data.byProgram.map((p) => {
+            const rate = uniformRate(p);
+            return (
+              <BarRow
+                key={p.program}
+                label={p.program}
+                percent={rate}
+                color="#2E7D5B"
+                detail={
+                  rate === null
+                    ? 'not checked'
+                    : `${rate}%  ·  ${p.uniform_compliant ?? 0}/${p.uniform_checked} checked`
+                }
+              />
+            );
+          })}
+          <Text style={styles.note}>
+            Campus: {uniformRate(data.totals) ?? '–'}% in uniform · {data.totals.uniform_checked ?? 0} of{' '}
+            {data.totals.attended} check-ins have a uniform result.
+          </Text>
+        </Section>
+      )}
 
       {/* ---------------- Late by program ---------------- */}
       <Section title="Late arrivals by program" subtitle="Share of each program's check-ins that were late">

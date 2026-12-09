@@ -465,8 +465,12 @@ export default function TeacherScreen() {
                 <Text style={styles.eventMeta}>For: {targetLabel(event.target_programs)}</Text>
                 <Text style={styles.eventMeta}>
                   Check-in: {CHECKIN_MODE_LABEL[event.checkin_mode ?? 'both']}
-                  {kioskEventId === event.id ? '  ·  Kiosk is on this event' : ''}
                 </Text>
+                {kioskEventId === event.id && (
+                  <Text style={[styles.eventMeta, { color: COLORS.primary, fontWeight: '700' }]}>
+                    Kiosk is on this event
+                  </Text>
+                )}
                 {from === 'all' && (
                   <Text style={styles.eventMeta}>
                     By {event.created_by === user?.id ? 'you' : creatorName(event.created_by)}
@@ -1427,6 +1431,7 @@ const styles = StyleSheet.create({
   },
   eventCardActions: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: 10,
     marginTop: 12,
     borderTopWidth: 1,

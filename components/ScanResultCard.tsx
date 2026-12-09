@@ -27,12 +27,23 @@ export function describeResult(r: RegisterResult): View_ {
   if (r.success) {
     return r.status === 'late'
       ? { tone: 'warning', icon: 'time', title: 'Checked in, but late' }
-      : { tone: 'success', icon: 'checkmark-circle', title: "You're checked in!" };
+      : {
+          tone: 'success',
+          icon: 'checkmark-circle',
+          title: "You're checked in!",
+          hint:
+            r.checkinMode === 'both'
+              ? 'Want your uniform checked too? Tap your ID card at the kiosk.'
+              : undefined,
+        };
   }
   switch (r.code) {
     case 'duplicate':
       return { tone: 'warning', icon: 'information-circle', title: 'Already checked in',
                hint: 'Your attendance for this event is already saved.' };
+    case 'kiosk_only':
+      return { tone: 'warning', icon: 'card-outline', title: 'Check in at the kiosk',
+               hint: 'This event takes attendance at the kiosk. Tap your ID card on the reader.' };
     case 'expired':
       return { tone: 'warning', icon: 'timer-outline', title: 'QR code expired',
                hint: "Scan the live code on the teacher's screen. Screenshots stop working after about 30 seconds." };

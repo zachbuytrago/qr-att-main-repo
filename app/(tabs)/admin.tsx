@@ -25,6 +25,7 @@ import {
 } from '@/lib/admin';
 import {
   cancelCardEnrollment,
+  getCardLinkedAt,
   getCardStudentIds,
   removeCard,
   startCardEnrollment,
@@ -89,7 +90,11 @@ export default function AdminScreen() {
 
   // RFID cards: who has one, and the registration window that is open right now.
   const [cardIds, setCardIds] = useState<Set<string>>(new Set());
-  const [enroll, setEnroll] = useState<{ studentId: string; expiresAt: number } | null>(null);
+  const [enroll, setEnroll] = useState<{
+    studentId: string;
+    expiresAt: number;
+    startedAt: number;
+  } | null>(null);
   const [cardBusyId, setCardBusyId] = useState<string | null>(null);
   const [enrollLeft, setEnrollLeft] = useState(0);
 
@@ -142,9 +147,10 @@ export default function AdminScreen() {
     tick();
     const clock = setInterval(tick, 500);
     const poll = setInterval(async () => {
-      const cards = await getCardStudentIds();
-      if (cards.has(enroll.studentId)) {
-        setCardIds(cards);
+      // Done when a card was linked after the window opened (also works for "Replace card").
+      const linkedAt = await getCardLinkedAt(enroll.studentId);
+      if (linkedAt && new Date(linkedAt).getTime() >= enroll.startedAt - 2000) {
+        setCardIds(await getCardStudentIds());
         setEnroll(null);
         Alert.alert('Card registered', 'The student can now tap their ID card at the kiosk.');
       } else if (Date.now() > enroll.expiresAt + 1500) {
@@ -284,7 +290,7 @@ export default function AdminScreen() {
       return;
     }
     const expires = res.expiresAt ? new Date(res.expiresAt).getTime() : Date.now() + 30000;
-    setEnroll({ studentId: userId, expiresAt: expires });
+    setEnroll({ studentId: userId, expiresAt: expires, startedAt: Date.now() });
   };
 
   const handleCancelEnroll = async () => {
@@ -1008,6 +1014,11 @@ const styles = StyleSheet.create({
   pendingPill: { backgroundColor: COLORS.warning + '33', marginRight: 6 },
   pendingPillText: { color: COLORS.textPrimary },
   roleRow: { flexDirection: 'row', gap: 8, paddingHorizontal: 12, paddingBottom: 12 },
+  cardIcon: { marginRight: 6 },
+  cardBox: { paddingHorizontal: 12, paddingBottom: 12, gap: 8 },
+  cardTitle: { fontSize: 13, fontWeight: '700', color: COLORS.textPrimary },
+  cardWait: { fontSize: 14, fontWeight: '600', color: COLORS.primary },
+  cardActions: { flexDirection: 'row', gap: 8 },
   roleChip: {
     flex: 1,
     backgroundColor: COLORS.background,
