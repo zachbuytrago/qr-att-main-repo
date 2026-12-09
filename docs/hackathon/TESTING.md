@@ -33,7 +33,7 @@ Script: [`supabase/tests/hackathon-v2-checks.sql`](../../supabase/tests/hackatho
 | 23 | Teacher sees targeted BSIT student | Visible | ✅ Pass |
 | 24 | Teacher sees untargeted BSHM student | Hidden | ✅ Pass |
 
-## 2. Phone tests (Expo Go, two phones)
+## 2. Phone tests (installed app or dev build, two phones)
 
 Fill in during testing: ✅ pass · ❌ fail (+ note).
 
@@ -41,7 +41,7 @@ Fill in during testing: ✅ pass · ❌ fail (+ note).
 |---|---|---|---|---|---|
 | P1 | Rotating QR | Teacher opens Show QR | Code changes every 15 s with countdown | | |
 | P2 | Live scan | Student scans the live QR | "You're checked in!" | | |
-| P3 | Screenshot | Screenshot QR, wait ~40 s, scan via Gallery | "QR code expired" | | |
+| P3 | Screenshot | Photograph or screenshot the QR, wait ~40 s, scan the old image with the camera from a second screen | "QR code expired" | | |
 | P4 | Late | Scan after start + grace minutes | "Checked in, but late" | | |
 | P5 | Duplicate | Scan the same event again | "Already checked in" | | |
 | P6 | Wrong program | BSHM student scans BSIT-only event | "Not for your program" | | |
@@ -57,6 +57,12 @@ Fill in during testing: ✅ pass · ❌ fail (+ note).
 | P16 | Analytics | Admin → Insights (with seed data) | Rates by program, top events, trend | | |
 | P17 | Login errors | Wrong password | "Wrong email or password." | | |
 | P18 | Logout | Sign out | Back to login; tabs not reachable | | |
+| P19 | No gallery | Open Scan | Camera only; no "choose from gallery" option | | |
+| P20 | Projector mode | Teacher opens fullscreen QR, student scans | Counts rise within a few seconds; "First L." appears in the feed; closes only with ✕ | | |
+| P21 | Full-screen result | Scan ok / late / duplicate / wrong program | Full-screen green / amber / red with the right message and buttons | | |
+| P22 | Role-based Home | Log in as student, teacher, admin | Each sees its own Home with real numbers | | |
+| P23 | Smart checks | Admin → Insights after running both seed scripts | Flags for the weak recent events and falling trend; "No issues found" on clean data | | |
+| P24 | Long lists | Open Events, History and Admin users with seed data | Grouped sections, search and "Show more" work | | |
 
 ## 3. Re-running the tests
 1. Supabase → SQL Editor → run `supabase/schema.sql` (safe to re-run).

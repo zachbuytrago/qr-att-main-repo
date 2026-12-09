@@ -36,20 +36,25 @@ flowchart LR
 | Folder / file | Purpose |
 |---|---|
 | `app/login.tsx`, `app/register.tsx` | Sign in / sign up (role, program, major) |
-| `app/(tabs)/scan.tsx` | Student camera scanner + result card |
-| `app/(tabs)/events.tsx` | Student list of events (shows who each event is for) |
-| `app/(tabs)/teacher.tsx` | Event form (target programs), event list, rotating QR, approval waiting screen |
+| `app/(tabs)/index.tsx` | Role-based Home (student / teacher / admin dashboards, pull to refresh) |
+| `app/(tabs)/scan.tsx` | Student camera scanner (camera only, no gallery import) + full-screen result |
+| `app/(tabs)/events.tsx` | Student events grouped as Happening now / Coming up / Past, with eligibility badges |
+| `app/(tabs)/teacher.tsx` | Event form (target programs), Live / Upcoming / Past event lists, rotating QR and projector mode, approval waiting screen |
 | `app/(tabs)/history.tsx` | Student history / teacher live panel (Expected · Present · Late · Absent) |
 | `app/(tabs)/admin.tsx` | Users (approve teachers), events, records, Insights (analytics) |
 | `app/(tabs)/profile.tsx` | Profile, program picker, "complete your profile" |
 | `lib/useRotatingQR.ts` | Fetches a fresh QR token every 15 s and runs the countdown |
 | `lib/attendance.ts` | Record attendance, history, live counts, missing students |
 | `lib/analytics.ts` | Admin analytics |
+| `lib/smartChecks.ts` | Rule-based flags computed from the analytics (thresholds in one place, no AI model) |
+| `lib/liveCounts.ts` | Live Present / Late / Absent counts and the recent check-in feed (first name + last initial) |
+| `lib/home.ts`, `lib/useLoad.ts` | Data for the role-based Home screens, shared loading hook |
 | `lib/events.ts`, `lib/profiles.ts`, `lib/admin.ts`, `lib/programs.ts` | Data access + program list |
-| `components/` | Reusable UI (QR fullscreen, chip pickers, scan result card, analytics panel) |
+| `components/` | Reusable UI: projector QR (`FullscreenQRModal`, `CountdownRing`, `LiveCounts`), `ScanResultCard`, `SmartChecks`, `AnalyticsPanel`, `TextField`, chip pickers |
+| `components/ui/`, `components/home/`, `constants/theme.ts` | Shared Card / Badge / StatCard / Skeleton / EmptyState / FadeIn, the three Home screens, and design tokens |
 | `supabase/schema.sql` | The whole database: tables, constraints, triggers, RLS, functions (safe to re-run) |
 | `supabase/tests/hackathon-v2-checks.sql` | 24 automated database checks (roll back after running) |
-| `supabase/seed/` | Demo data + script to remove it |
+| `supabase/seed/` | Demo data (`demo-seed.sql`, `demo-seed-flags.sql`) + script to remove it |
 
 ## Rotating QR — how one check-in works
 
