@@ -1,0 +1,64 @@
+# Testing Results
+
+## 1. Automated database checks
+
+Script: [`supabase/tests/hackathon-v2-checks.sql`](../../supabase/tests/hackathon-v2-checks.sql). It creates test users and events, runs every check as the right kind of user, prints a report, then rolls everything back (nothing is left in the database).
+
+**Result (Dec 8, 2026): 24 / 24 passed.**
+
+| # | Check | Expected | Result |
+|---|---|---|---|
+| 1 | Sign-up with role = admin | Becomes student | ✅ Pass |
+| 2 | Sign-up as teacher | Role teacher, status pending | ✅ Pass |
+| 3 | Sign-up with program "bsit" | Saved as BSIT | ✅ Pass |
+| 4 | Event with duplicate target programs | Duplicates removed | ✅ Pass |
+| 5 | Event with unknown program | Rejected | ✅ Pass |
+| 6 | Scan with current token | `ok` | ✅ Pass |
+| 7 | Same student scans again | `duplicate` | ✅ Pass |
+| 8 | Token ~45 s old | `expired` | ✅ Pass |
+| 9 | Old static QR (secret itself) | `expired` | ✅ Pass |
+| 10 | Random token | `invalid_qr` | ✅ Pass |
+| 11 | Scan a closed event | `closed` | ✅ Pass |
+| 12 | Student reads `event_secrets` | 0 rows | ✅ Pass |
+| 13 | Student changes own program | Blocked | ✅ Pass |
+| 14 | Student changes own approval status | Blocked | ✅ Pass |
+| 15 | Student changes own role | Blocked | ✅ Pass |
+| 16 | Student calls `get_event_qr` | Refused | ✅ Pass |
+| 17 | BSHM student scans BSIT-only event | `not_eligible` | ✅ Pass |
+| 18 | Student with no program scans targeted event | `profile_incomplete` | ✅ Pass |
+| 19 | Pending teacher creates an event | Blocked | ✅ Pass |
+| 20 | Pending teacher scans | `forbidden` | ✅ Pass |
+| 21 | Approved teacher gets QR token | Matches current window | ✅ Pass |
+| 22 | Live stats | expected = present + late + absent | ✅ Pass |
+| 23 | Teacher sees targeted BSIT student | Visible | ✅ Pass |
+| 24 | Teacher sees untargeted BSHM student | Hidden | ✅ Pass |
+
+## 2. Phone tests (Expo Go, two phones)
+
+Fill in during testing: ✅ pass · ❌ fail (+ note).
+
+| # | Scenario | Steps | Expected | Result | Tester |
+|---|---|---|---|---|---|
+| P1 | Rotating QR | Teacher opens Show QR | Code changes every 15 s with countdown | | |
+| P2 | Live scan | Student scans the live QR | "You're checked in!" | | |
+| P3 | Screenshot | Screenshot QR, wait ~40 s, scan via Gallery | "QR code expired" | | |
+| P4 | Late | Scan after start + grace minutes | "Checked in, but late" | | |
+| P5 | Duplicate | Scan the same event again | "Already checked in" | | |
+| P6 | Wrong program | BSHM student scans BSIT-only event | "Not for your program" | | |
+| P7 | No program | Old student without program scans targeted event | "Complete your profile" + Go to Profile | | |
+| P8 | Closed event | Close event, then scan | "Event closed" | | |
+| P9 | Student sign-up | BSED without major | "Please choose your major." | | |
+| P10 | Teacher sign-up | Register as teacher | "Waiting for Approval" | | |
+| P11 | Approval | Admin approves teacher | Teacher sees event form | | |
+| P12 | Program lock | Save program, reopen Edit | Program read-only | | |
+| P13 | Target programs | Create BSIT event | Card shows "For: BSIT"; students see it | | |
+| P14 | Live panel | Student scans while teacher watches | Present +1, Not yet −1 without tapping | | |
+| P15 | Absent | Close event, reopen panel | "Not yet" becomes "Absent" | | |
+| P16 | Analytics | Admin → Insights (with seed data) | Rates by program, top events, trend | | |
+| P17 | Login errors | Wrong password | "Wrong email or password." | | |
+| P18 | Logout | Sign out | Back to login; tabs not reachable | | |
+
+## 3. Re-running the tests
+1. Supabase → SQL Editor → run `supabase/schema.sql` (safe to re-run).
+2. Run `supabase/tests/hackathon-v2-checks.sql`. If asked about RLS, choose **Run without RLS** (it only creates temporary tables).
+3. Read the error message at the end: it is the report and ends with `RESULT: n/n checks passed`.
