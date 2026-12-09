@@ -40,6 +40,8 @@ import { formatDateOnly, formatDateTime12, formatTime12 } from '@/lib/format';
 import { PROGRAM_OPTIONS, targetLabel } from '@/lib/programs';
 import { useRealtimeRefresh } from '@/lib/realtime';
 import { useRole } from '@/lib/role';
+import LiveCounts from '@/components/LiveCounts';
+import { useLiveCounts } from '@/lib/liveCounts';
 import { type RotatingQRSource, useRotatingQR } from '@/lib/useRotatingQR';
 
 function generateEventCode() {
@@ -120,6 +122,7 @@ export default function TeacherScreen() {
       : null,
     qrNonce
   );
+  const live = useLiveCounts(qrModal ? qrModal.event : null);
   const fullscreen =
     fullscreenQR === 'form'
       ? { qr: formQR, title: formSource?.title, code: formSource?.eventCode }
@@ -833,6 +836,11 @@ export default function TeacherScreen() {
                   )}
                 </View>
                 <Text style={styles.qrCountdown}>{qrStatusText(modalQR)}</Text>
+                <LiveCounts
+                  counts={live.counts}
+                  error={live.error}
+                  ended={getEventState(qrModal.event, now) === 'ended' || qrModal.event.status === 'closed'}
+                />
                 <View style={styles.modalActions}>
                   <Pressable
                     style={[styles.qrBtn, styles.qrBtnPrimary]}
