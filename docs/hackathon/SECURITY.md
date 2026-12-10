@@ -20,11 +20,10 @@
 | **Privacy on the projector** | The live feed shows first name and last initial only; counts are aggregates | `lib/liveCounts.ts` |
 | **Smart checks stay on the phone** | Rule-based flags are computed from analytics the admin already loads; nothing is sent to an AI service | `lib/smartChecks.ts` |
 | **Demo data isolation** | Seed accounts have no password (can't sign in) and are clearly marked; one script removes them | `supabase/seed/` (`demo-seed.sql`, `demo-seed-flags.sql`, `remove-demo-seed.sql`) |
-
 | **Kiosk (RFID + uniform camera)** | Taps need a shared `X-Gate-Key`; dashboard and video are local to the kiosk laptop; the Supabase secret key lives only in `gate/.env`; snapshots stay on the laptop and are deleted after 7 days; card ids sit in a table teachers cannot read; only "Maria S." appears on screen | `gate/backend/main.py`, `supabase/gate/gate-schema.sql`, `docs/hackathon/RFID_KIOSK.md` |
 
 ## What we tested
-See [TESTING.md](TESTING.md): 24 automated database checks cover the rules above, including attempts to break them (wrong role, old tokens, reading secrets, changing your own program/role/approval).
+See [TESTING.md](TESTING.md): 24 automated database checks cover the QR and account rules (wrong role, old tokens, reading secrets, changing your own program/role/approval), and 47 more cover the kiosk rules (cards, kiosk event, uniform results, who can read card ids).
 
 ## Known limits (said openly in the pitch)
 - A rotating QR blocks *remote* proxy attendance, but not a friend scanning on someone else's logged-in phone in the room.

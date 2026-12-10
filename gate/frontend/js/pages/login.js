@@ -1,6 +1,5 @@
 /* ==========================================================================
    Login — page logic
-   Owner: Earl (Phase 1)
    No sidebar/header on this screen — it is the entry point before the app
    shell applies. Demo-level validation only; see js/auth.js for the actual
    login() / requireAuth() logic shared across the app.

@@ -35,3 +35,8 @@ gate/__pycache__/
 gate/models/*.pt
 *.pt
 gate/firmware/**/secrets.h
+__pycache__/
+*.pyc
+
+# Claude Code local settings
+.claude/
