@@ -95,3 +95,25 @@ Relationships: deleting a user deletes their profile and attendance; deleting an
 | `set_attendance_status` | New attendance row | Uses the server clock: `present`, or `late` after start + grace minutes |
 | `create_event_secret` | New event | Creates its QR secret |
 | `validate_event_targets` | Event insert/update | Removes duplicate programs, rejects unknown ones |
+
+## RFID kiosk additions
+
+Defined in [`supabase/gate/gate-schema.sql`](../../supabase/gate/gate-schema.sql) (run after `schema.sql`; `rollback.sql` undoes it).
+
+| Change | Purpose | Key rules |
+|---|---|---|
+| `events.checkin_mode` | How students may check in | `qr`, `kiosk` or `both` (default); kiosk-only events refuse QR scans |
+| `attendance.method` | How the check-in happened | `qr` or `rfid` |
+| `student_cards` | One ID card per student | Card id (`rfid_uid`) is unique; students see only their own, admins see all, teachers see none |
+| `uniform_checks` | Uniform results | `compliant` or `noncompliant`; source `kiosk` or `teacher`; the latest row per student per event counts; no photos stored here |
+| `gate_settings` | The single kiosk's settings | Exactly one row: current kiosk event and the card-enrollment window (30 s) |
+
+| Function | Who may call | What it does |
+|---|---|---|
+| `gate_identify(uid)` | Kiosk only (service key) | Finds the student for a card, or completes a pending card registration |
+| `record_gate_tap(uid, result, ...)` | Kiosk only (service key) | Records attendance as `rfid` and saves the uniform result; a repeat tap adds no second attendance row |
+| `set_kiosk_event(event_id)` | Teacher of that event, admins | Chooses which event card taps count for |
+| `start_card_enrollment(student_id)`, `cancel_card_enrollment()`, `remove_card(student_id)` | Admins | Register, cancel or remove a student's card |
+| `set_uniform_manual(event_id, student_id, result)` | Teacher of that event, admins | Marks uniform by hand |
+
+`record_attendance`, `get_event_stats` and `get_admin_analytics` were extended: `record_attendance` can answer `kiosk_only`, and the stats include uniform numbers.

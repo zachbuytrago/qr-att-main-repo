@@ -1,6 +1,6 @@
 /* ==========================================================================
    Demo authentication (Phase 1)
-   Owner: Earl
+   Demo-only login for the local kiosk dashboard (opens on the kiosk laptop only)
 
    IMPORTANT: this is NOT real authentication. There is no backend, no
    password hashing, no session management — just a localStorage flag and

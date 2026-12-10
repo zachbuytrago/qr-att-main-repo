@@ -47,7 +47,7 @@ Open `http://localhost:8000` on the laptop for the live dashboard. The laptop an
 
 | Who | What |
 |---|---|
-| Teacher | In the app, open the event and switch on **Kiosk event**. Card taps now count for it (if none is set and exactly one eligible event is ongoing, that one is used). |
+| Teacher | In the app, open the event and tap **Use kiosk**. Card taps now count for it (if none is set and exactly one eligible event is ongoing, that one is used). |
 | Admin | In the app, open a student → **Register card**, then tap the card on the reader within 30 s. |
 | Student | Stand in front of the camera, tap the card. |
 

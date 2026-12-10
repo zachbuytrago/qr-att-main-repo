@@ -16,15 +16,15 @@ SmartScan 2026 · CCS · Team ITEX
 
 ## 1. System overview
 
-A mobile app (Android, built with Expo / React Native) that records school-event attendance with QR codes. It started as each member's Part 1 final project (basic QR attendance) and was extended for the hackathon into a smarter, harder-to-cheat campus attendance system.
+A mobile app (Android, built with Expo / React Native) that records school-event attendance with rotating QR codes and, at a kiosk, RFID ID-card taps with an AI uniform check. It started as each member's Part 1 final project (basic QR attendance) and was extended for the hackathon into a smarter, harder-to-cheat campus attendance system.
 
 Three roles:
 
 | Role | Can do |
 |---|---|
 | **Student** | Sign up with their program, see events for their program, scan the live QR, see their own history and attendance rate |
-| **Teacher** | (after admin approval) Create events for chosen programs, show the rotating QR (with a projector view), watch Expected / Present / Late / Absent live |
-| **Admin** | Approve teachers, manage users, events and attendance records, see campus-wide analytics and smart checks |
+| **Teacher** | (after admin approval) Create events for chosen programs, choose QR / Kiosk / both, show the rotating QR (with a projector view), turn on the kiosk for an event, watch Expected / Present / Late / Absent live, mark uniform by hand |
+| **Admin** | Approve teachers, manage users, events and attendance records, register students' ID cards, see campus-wide analytics (including uniform rates) and smart checks |
 
 ## 2. Problem → Users → Solution → Technology → Innovation → Impact
 
@@ -58,6 +58,8 @@ Three roles:
 8. **Scrolling that scales.** Events, history and admin users are grouped (Live / Upcoming / Past, by month, by program) with search, filters and "Show more", so long lists stay usable.
 9. **Teacher approval.** Anyone can register as a teacher, but they get no teacher powers until an admin approves them. Nobody can make themselves an admin.
 10. **Clearer feedback.** Each scan outcome fills the phone screen in green, amber or red with its own icon, the event name, the time recorded and a next step (expired, not eligible, complete your profile, closed, duplicate, late, …). Scanning is camera-only: choosing a photo from the gallery was removed so a saved screenshot can't be scanned.
+11. **RFID kiosk + AI uniform check.** A laptop, webcam and ESP32 + RC522 reader: a student taps their ID, attendance is recorded as `rfid`, and a YOLOv8 model labels the uniform (in uniform / not in uniform / retry). Each event has a check-in method (QR / Kiosk / both). Full details: [RFID_KIOSK.md](RFID_KIOSK.md).
+12. **Redesigned app UI.** Floating tab bar with labels, coloured uniform pills, segmented filters, a Home that fits on one screen and Insights split into Overview / Programs / Events.
 
 ### Honest limitations
 - A rotating QR stops *remote* sharing, but a student standing next to a friend can still scan for them on the friend's phone if they know the friend's login.
@@ -65,4 +67,5 @@ Three roles:
 - No offline mode: offline scanning would conflict with short-lived QR tokens (the server must check the time).
 - Demo analytics use clearly marked seed data (`@seed.tapin.local` accounts, `SEED-` events) that can be removed with one script.
 - Smart checks are fixed rules, not machine learning. They need a few events of data and skip programs with fewer than 5 expected check-ins.
-- RFID tap-in and uniform checking are planned for a later phase and are not part of this build.
+- A borrowed ID card can be tapped by someone else (the camera checks the uniform, not the face), and the uniform model can misjudge in poor light, which is why unclear cases return "retry".
+- One kiosk counts for one event at a time.

@@ -29,6 +29,7 @@ flowchart LR
 
 - **The app only holds the public (anon) key.** Every request also carries the signed-in user's token, and the database decides what that user may read or change (Row Level Security). The secret service key is never in the app or the repo.
 - **Business rules live in the database**, not only in the app: attendance can only be recorded through the `record_attendance()` function, which does every check in one place. Changing the app cannot skip them.
+- **The kiosk** (`gate/`) is a laptop with a webcam running a FastAPI server, plus an ESP32 + RC522 card reader. It talks to Supabase with a secret service key that exists only on that laptop (`gate/.env`). See [RFID_KIOSK.md](RFID_KIOSK.md) for its flow.
 - **Live updates** use Supabase Realtime: when an `attendance` or `events` row changes, open screens get a message and reload (`lib/realtime.ts`, `useRealtimeRefresh`).
 
 ## Code layout
@@ -50,11 +51,15 @@ flowchart LR
 | `lib/liveCounts.ts` | Live Present / Late / Absent counts and the recent check-in feed (first name + last initial) |
 | `lib/home.ts`, `lib/useLoad.ts` | Data for the role-based Home screens, shared loading hook |
 | `lib/events.ts`, `lib/profiles.ts`, `lib/admin.ts`, `lib/programs.ts` | Data access + program list |
+| `lib/cards.ts` | Register, replace and remove a student's ID card; read card status |
 | `components/` | Reusable UI: projector QR (`FullscreenQRModal`, `CountdownRing`, `LiveCounts`), `ScanResultCard`, `SmartChecks`, `AnalyticsPanel`, `TextField`, chip pickers |
-| `components/ui/`, `components/home/`, `constants/theme.ts` | Shared Card / Badge / StatCard / Skeleton / EmptyState / FadeIn, the three Home screens, and design tokens |
+| `components/ui/`, `components/home/`, `constants/theme.ts` | Shared Card / Badge / StatCard / Skeleton / EmptyState / FadeIn plus Button, SegmentedControl, FilterSheet, StatusPill and the floating TabBar, the three Home screens, and design tokens |
 | `supabase/schema.sql` | The whole database: tables, constraints, triggers, RLS, functions (safe to re-run) |
 | `supabase/tests/hackathon-v2-checks.sql` | 24 automated database checks (roll back after running) |
-| `supabase/seed/` | Demo data (`demo-seed.sql`, `demo-seed-flags.sql`) + script to remove it |
+| `supabase/seed/` | Demo data (`demo-seed.sql`, `demo-seed-flags.sql`, `demo-seed-gate.sql`) + script to remove it |
+| `supabase/gate/gate-schema.sql` | Kiosk tables, columns and functions (run after `schema.sql`); `rollback.sql` removes them |
+| `supabase/tests/gate-checks.sql` | 47 automated checks for the kiosk rules |
+| `gate/` | Kiosk: `backend/` (FastAPI + YOLOv8), `frontend/` (local dashboard), `firmware/` (ESP32 sketch), `scripts/`, `models/` |
 
 ## Rotating QR — how one check-in works
 
@@ -91,3 +96,25 @@ sequenceDiagram
 | Checks inside one database function | One place to read and defend; the app can't bypass it |
 | Server-computed QR tokens | The phone showing the QR never learns the secret, so it can't be copied to make future codes |
 | No offline scanning | A short-lived token must be checked against the server's clock |
+
+## RFID kiosk: how one tap works
+
+```mermaid
+sequenceDiagram
+  participant R as ESP32 + RC522
+  participant K as Kiosk laptop (FastAPI + webcam + YOLOv8)
+  participant DB as Supabase database
+  participant T as Teacher phone
+
+  R->>K: card id + X-Gate-Key
+  K->>DB: gate_identify(card)
+  DB-->>K: student + kiosk event
+  K->>K: 10 webcam frames, YOLOv8 vote
+  K->>DB: record_gate_tap(card, result)
+  DB-->>K: attendance recorded + uniform saved
+  K-->>R: LEDs and buzzer
+  DB-->>T: Realtime: new attendance row
+```
+
+- `gate_identify` and `record_gate_tap` can be called only with the secret service key, which stays on the kiosk laptop.
+- Only the result (compliant / non-compliant, confidence, seconds) goes to the database; camera snapshots stay on the laptop for 7 days.
