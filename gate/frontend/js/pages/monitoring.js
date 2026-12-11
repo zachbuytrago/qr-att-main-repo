@@ -87,12 +87,13 @@ function updateLiveControls() {
   document.querySelectorAll('.js-check-uniform').forEach((btn) => {
     btn.hidden = false;
     btn.disabled = !online || state !== 'idle';
-    btn.textContent = state === 'collecting' ? 'Checking…' : 'Check uniform';
+    btn.textContent = state === 'countdown' ? 'Get ready…' : state === 'collecting' ? 'Checking…' : 'Check uniform';
   });
 
   if (!MonitoringEngine.isActive()) return;
   const text = document.getElementById('monitoring-status-text');
   if (!online) text.textContent = 'Live — backend offline, reconnecting…';
+  else if (state === 'countdown') text.textContent = 'Live — get ready, check starts in a few seconds…';
   else if (state === 'collecting') text.textContent = 'Live — checking uniform…';
   else if (state === 'cooldown') text.textContent = 'Live — result recorded';
   else text.textContent = 'Live — waiting for RFID tap or Check button';
@@ -572,20 +573,72 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 });
 
-/* TapIn: show which event card taps currently count for (polled; live mode only). */
+/* TapIn: choose which kiosk-on event card taps count for (polled; live mode only).
+   Teachers switch the kiosk on per event in the app; several can be on at once. */
 (function kioskChip() {
   const CFG = window.UCMS_CONFIG;
   if (!CFG || !CFG.live) return;
-  async function refresh() {
+  let lastKey = '';
+
+  function render(info) {
     const el = document.getElementById('kiosk-event-chip');
     if (!el) return;
+    const options = Array.isArray(info.options) ? info.options : [];
+    const key = JSON.stringify([info.event_id || null, options.map((o) => [o.id, o.title])]);
+    if (key === lastKey) return;      // unchanged: do not rebuild while someone is using the dropdown
+    lastKey = key;
+    el.textContent = '';
+    if (!options.length) {
+      el.textContent = 'No event has the kiosk on \u2014 ask a teacher to tap Use kiosk in the app';
+      return;
+    }
+    const label = document.createElement('span');
+    label.textContent = 'Card taps count for: ';
+    const sel = document.createElement('select');
+    sel.setAttribute('aria-label', 'Event that card taps count for');
+    sel.style.cssText = 'font:inherit;padding:3px 8px;border-radius:8px;border:1px solid rgba(0,0,0,.25);background:#fff;color:inherit;max-width:280px;cursor:pointer';
+    if (!info.event_id) {
+      const ph = document.createElement('option');
+      ph.value = '';
+      ph.textContent = 'Select an event\u2026';
+      ph.disabled = true;
+      sel.appendChild(ph);
+    }
+    options.forEach((o) => {
+      const opt = document.createElement('option');
+      opt.value = o.id;
+      opt.textContent = o.title;
+      sel.appendChild(opt);
+    });
+    sel.value = info.event_id || '';
+    sel.addEventListener('change', async () => {
+      sel.disabled = true;
+      try {
+        const res = await fetch(CFG.apiUrl('/api/kiosk/select'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ event_id: sel.value }),
+        });
+        if (!res.ok) throw new Error('select failed');
+        lastKey = '';
+        render(await res.json());
+      } catch (err) {
+        lastKey = '';
+        refresh();
+      }
+    });
+    el.appendChild(label);
+    el.appendChild(sel);
+  }
+
+  async function refresh() {
     try {
       const res = await fetch(CFG.apiUrl('/api/kiosk'));
-      const info = await res.json();
-      el.textContent = info.event
-        ? `Card taps count for: ${info.event}`
-        : 'No event set \u2014 ask a teacher to pick the Kiosk event in the app';
-    } catch (err) { el.textContent = ''; }
+      render(await res.json());
+    } catch (err) {
+      const el = document.getElementById('kiosk-event-chip');
+      if (el) { el.textContent = ''; lastKey = ''; }
+    }
   }
   setInterval(refresh, 10000);
   setTimeout(refresh, 1500);
