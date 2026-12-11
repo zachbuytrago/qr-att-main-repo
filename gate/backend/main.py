@@ -104,19 +104,18 @@ def status_word(result):
 
 
 def short_name(full):
-    """'Maria Santos' -> 'Maria S.'  Names shown on screens other people can see are shortened."""
+    """Name shown on the kiosk dashboard. Shows the full name ('Maria Santos').
+    (Kept under this name so the callers do not change. To go back to 'Maria S.',
+    return f"{parts[0]} {parts[-1][0].upper()}." for names with 2+ words.)"""
     text = (full or "").strip()
     if not text:
         return "Student"
-    if "@" in text:
+    if "@" in text:   # no real name saved: fall back to the part of the email before the dot/dash
         local = text.split("@")[0]
         for sep in "._-":
             local = local.split(sep)[0]
         return local[:1].upper() + local[1:] if local else "Student"
-    parts = text.split()
-    if len(parts) == 1:
-        return parts[0]
-    return f"{parts[0]} {parts[-1][0].upper()}."
+    return " ".join(text.split())
 
 
 # ---------- TapIn database (Supabase) ----------

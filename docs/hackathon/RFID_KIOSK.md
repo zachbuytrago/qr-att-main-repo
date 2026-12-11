@@ -45,7 +45,7 @@ red short-short-long = unregistered card, 1 long green = card registered, 2 red 
 | Service key stays on the laptop | The Supabase secret key is only in `gate/.env` (git-ignored). The phone app still has only the public key. |
 | Wi-Fi password stays off git | `firmware/uniform_gate/secrets.h` is git-ignored; `secrets.example.h` is committed. |
 | Card ids are separate and masked | Card UIDs are in their own table that teachers cannot read; the dashboard and logs show only the last 4 characters. |
-| Short names on screen | The kiosk shows "Maria S." only. |
+| Names on screen | The kiosk dashboard shows the full name; it is only reachable from the kiosk laptop. The projector feed in the app shows first name + last initial only. |
 | Row-level security | Students see only their own card and uniform results; teachers see uniform results of their own events; admins see all. |
 
 Limits to say openly: a borrowed ID card can be tapped by someone else (the camera checks the uniform, not the face); the uniform model (YOLOv8) can misjudge in poor light, which is why uncertain cases return *retry* instead of guessing.
@@ -67,7 +67,7 @@ If `schema.sql` is ever re-run, run `gate-schema.sql` again right after (it repl
 ## Tests
 
 - Database: `supabase/tests/gate-checks.sql` (47 checks; ends with `RESULT: 47/47 checks passed`).
-- Kiosk backend: 22 automated tests run against the real database functions with a stand-in camera and model (access rules, wrong key, unknown card, card registration, compliant / non-compliant / retry, repeat tap, busy, database down, snapshot cleanup, no card ids or full names in logs).
+- Kiosk backend: tested during development against the real database functions with a stand-in camera and model (access rules, wrong key, unknown card, card registration, compliant / non-compliant / retry, repeat tap, busy, database down, snapshot cleanup). Those test scripts are not stored in this repo; on the real hardware use the checklist below.
 - Hardware and app: checklist P25 to P34 in [TESTING.md](TESTING.md).
 
 ## Rollback
