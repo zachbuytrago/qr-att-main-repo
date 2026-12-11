@@ -36,6 +36,13 @@ update public.profiles set approval_status = 'approved'
 -- The kiosk starts empty for the test (the real setting is restored by the rollback).
 update public.gate_settings set kiosk_event_id = null, enroll_student_id = null, enroll_expires_at = null;
 
+-- A real database can hold live events, registered cards and uniform results that would change
+-- what these checks see (for example a card with the same UID, or an event running right now).
+-- Hide them for the duration of this script. Everything is rolled back at the end.
+update public.events set status = 'closed' where event_code not like 'GATE-E%';
+delete from public.student_cards;
+delete from public.uniform_checks;
+
 insert into public.events (event_code, title, start_time, end_time, status, grace_minutes,
                            created_by, target_programs, checkin_mode) values
   ('GATE-E1', 'BSIT Assembly (both)',  now() - interval '1 minute', now() + interval '1 hour', 'open', 15,
@@ -165,7 +172,8 @@ from public.student_cards;
 -- ---------- teacher T2 ---------------------------------------
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000c2","role":"authenticated"}', true);
 insert into _t (name, pass, detail)
-select 'teacher: cannot take the kiosk while another teacher''s event runs', r->>'code' = 'kiosk_busy', r::text
+select 'teacher: a second teacher can switch the kiosk on for their own event too',
+       r->>'code' = 'ok' and (r->>'selected')::boolean = false, r::text
 from (select public.set_kiosk_event((select id from _ev where event_code = 'GATE-E2')) r) x;
 
 -- ---------- student S3: QR check-in first --------------------
@@ -336,8 +344,27 @@ select 'admin: analytics include uniform numbers',
 from (select public.get_admin_analytics() r) x;
 
 insert into _t (name, pass, detail)
-select 'admin: can take over the kiosk', r->>'code' = 'ok', r::text
+select 'admin: can switch the kiosk on for any event', r->>'code' = 'ok', r::text
 from (select public.set_kiosk_event((select id from _ev where event_code = 'GATE-E2')) r) x;
+
+insert into _t (name, pass, detail)
+select 'admin: can switch the kiosk off for an event', r->>'code' = 'off', r::text
+from (select public.unset_kiosk_event((select id from _ev where event_code = 'GATE-E2')) r) x;
+
+insert into _t (name, pass, detail)
+select 'admin: ...the other event stays on and stays selected',
+       (select kiosk_on from public.events where event_code = 'GATE-E1')
+       and not (select kiosk_on from public.events where event_code = 'GATE-E2')
+       and (select kiosk_event_id from public.gate_settings where id) = (select id from _ev where event_code = 'GATE-E1'),
+       'E1 on and selected, E2 off';
+
+insert into _t (name, pass, detail)
+select 'admin: switching off the selected event works', r->>'code' = 'off', r::text
+from (select public.unset_kiosk_event((select id from _ev where event_code = 'GATE-E1')) r) x;
+
+insert into _t (name, pass, detail)
+select 'admin: ...the selection is cleared when no other event is on',
+       (select kiosk_event_id from public.gate_settings where id) is null, 'selection cleared';
 
 insert into _t (name, pass, detail)
 select 'admin: remove a card', r->>'code' = 'removed', r::text
@@ -357,6 +384,44 @@ insert into _t (name, pass, detail)
 select 'tap: no kiosk event and no event for the program -> no_event',
        r->>'attendance' = 'none' and r->>'reason' = 'no_event', r::text
 from (select public.record_gate_tap('D4D4D4D4', 'compliant') r) x;
+
+-- ---------- kiosk dashboard dropdown (service role) ---------
+-- GATE-E1 and GATE-E2 were switched off above; switch both on again as the kiosk's owners would.
+reset role;
+update public.events set kiosk_on = true where event_code in ('GATE-E1', 'GATE-E2');
+set local role service_role;
+select set_config('request.jwt.claims', '{"role":"service_role"}', true);
+
+insert into _t (name, pass, detail)
+select 'dropdown: picks a kiosk-on event', r->>'code' = 'ok', r::text
+from (select public.gate_select_event((select id from _ev where event_code = 'GATE-E1')) r) x;
+
+insert into _t (name, pass, detail)
+select 'dropdown: ...and the kiosk now points at it',
+       (select kiosk_event_id from public.gate_settings where id) = (select id from _ev where event_code = 'GATE-E1'),
+       'selected E1';
+
+insert into _t (name, pass, detail)
+select 'dropdown: can switch to the other kiosk-on event', r->>'code' = 'ok', r::text
+from (select public.gate_select_event((select id from _ev where event_code = 'GATE-E2')) r) x;
+
+insert into _t (name, pass, detail)
+select 'dropdown: ...and the kiosk now points at that one',
+       (select kiosk_event_id from public.gate_settings where id) = (select id from _ev where event_code = 'GATE-E2'),
+       'selected E2';
+
+insert into _t (name, pass, detail)
+select 'dropdown: a tap counts for the event picked on the dashboard',
+       r->>'attendance' = 'present' and r->>'event_title' = 'IT Seminar (kiosk)', r::text
+from (select public.record_gate_tap('C3C3C3C3', 'compliant', 0.9, 1.0, null) r) x;
+
+insert into _t (name, pass, detail)
+select 'dropdown: a QR-only event cannot be picked', r->>'code' = 'not_available', r::text
+from (select public.gate_select_event((select id from _ev where event_code = 'GATE-E3')) r) x;
+
+insert into _t (name, pass, detail)
+select 'dropdown: an event with the kiosk off cannot be picked', r->>'code' = 'not_available', r::text
+from (select public.gate_select_event((select id from _ev where event_code = 'GATE-E4')) r) x;
 
 -- ---------- report (rolls everything back) ------------------
 reset role;

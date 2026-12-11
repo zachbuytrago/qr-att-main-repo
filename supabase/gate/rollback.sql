@@ -248,6 +248,8 @@ drop function if exists public.set_uniform_manual(uuid, uuid, text);
 drop function if exists public.remove_card(uuid);
 drop function if exists public.cancel_card_enrollment();
 drop function if exists public.start_card_enrollment(uuid);
+drop function if exists public.gate_select_event(uuid);
+drop function if exists public.unset_kiosk_event(uuid);
 drop function if exists public.set_kiosk_event(uuid);
 drop function if exists public.gate_resolve_event(uuid);
 drop function if exists public.event_is_ongoing(public.events);
@@ -262,6 +264,7 @@ drop table if exists public.student_cards;
 alter table public.attendance drop constraint if exists attendance_method_check;
 alter table public.attendance drop column if exists method;
 alter table public.events drop constraint if exists events_checkin_mode_check;
+alter table public.events drop column if exists kiosk_on;
 alter table public.events drop column if exists checkin_mode;
 
 commit;
