@@ -58,7 +58,7 @@ flowchart LR
 | `supabase/tests/hackathon-v2-checks.sql` | 24 automated database checks (roll back after running) |
 | `supabase/seed/` | Demo data (`demo-seed.sql`, `demo-seed-flags.sql`, `demo-seed-gate.sql`) + script to remove it |
 | `supabase/gate/gate-schema.sql` | Kiosk tables, columns and functions (run after `schema.sql`); `rollback.sql` removes them |
-| `supabase/tests/gate-checks.sql` | 47 automated checks for the kiosk rules |
+| `supabase/tests/gate-checks.sql` | 58 automated checks for the kiosk rules |
 | `gate/` | Kiosk: `backend/` (FastAPI + YOLOv8), `frontend/` (local dashboard), `firmware/` (ESP32 sketch), `scripts/`, `models/` |
 
 ## Rotating QR — how one check-in works
@@ -109,6 +109,7 @@ sequenceDiagram
   R->>K: card id + X-Gate-Key
   K->>DB: gate_identify(card)
   DB-->>K: student + kiosk event
+  K->>K: 3-second countdown (anti-proxy)
   K->>K: 10 webcam frames, YOLOv8 vote
   K->>DB: record_gate_tap(card, result)
   DB-->>K: attendance recorded + uniform saved

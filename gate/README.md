@@ -2,8 +2,8 @@
 
 A laptop with a webcam and an ESP32 + RC522 card reader. A student taps their ID card:
 
-1. the kiosk finds the student and the **Kiosk event** a teacher picked in the TapIn app,
-2. the webcam checks the uniform (YOLOv8: polo = compliant, civilian shirt = non-compliant),
+1. the kiosk finds the student and the **Kiosk event** (a teacher switches the kiosk on in the TapIn app; the dropdown on the dashboard picks which kiosk-on event taps count for),
+2. after a 3-second countdown (`TAP_DELAY_S`) the webcam checks the uniform (YOLOv8: polo = compliant, civilian shirt = non-compliant),
 3. **attendance is recorded** and the **uniform result is saved** in TapIn's Supabase database,
 4. the ESP32 shows the result with LEDs/buzzer and the laptop screen shows it live.
 
@@ -47,7 +47,7 @@ Open `http://localhost:8000` on the laptop for the live dashboard. The laptop an
 
 | Who | What |
 |---|---|
-| Teacher | In the app, open the event and tap **Use kiosk**. Card taps now count for it (if none is set and exactly one eligible event is ongoing, that one is used). |
+| Teacher | In the app, open the event and tap **Use kiosk**. Several events can have it on. The first one is picked automatically; with more than one, whoever is at the kiosk picks the event in the dropdown next to "Card taps count for" on the dashboard. |
 | Admin | In the app, open a student → **Register card**, then tap the card on the reader within 30 s. |
 | Student | Stand in front of the camera, tap the card. |
 
@@ -60,6 +60,7 @@ both LEDs + long beep = Wi-Fi/server/key problem.
 - The dashboard, video and logs are reachable **only from this laptop** unless `GATE_ALLOW_LAN_DASHBOARD=1`.
 - Taps need the `X-Gate-Key` header; without a configured `GATE_KEY` the kiosk refuses taps.
 - The kiosk dashboard and its local log show the student's full name (the screen is only on this laptop). The phone projector feed still shows first name + last initial only. Card IDs are never logged in full.
+- After a card tap the student has `TAP_DELAY_S` seconds (default 3) in front of the camera before the 10-frame check starts, so nobody can take a photo of the uniform for them in advance. Set `TAP_DELAY_S=0` in `gate/.env` to turn it off.
 - Snapshots stay on this laptop and are deleted after `SNAPSHOT_DAYS` (default 7). Nothing from the camera is uploaded.
 - The dashboard "Check uniform" test button saves nothing to the database.
 

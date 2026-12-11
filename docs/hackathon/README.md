@@ -58,7 +58,7 @@ Three roles:
 8. **Scrolling that scales.** Events, history and admin users are grouped (Live / Upcoming / Past, by month, by program) with search, filters and "Show more", so long lists stay usable.
 9. **Teacher approval.** Anyone can register as a teacher, but they get no teacher powers until an admin approves them. Nobody can make themselves an admin.
 10. **Clearer feedback.** Each scan outcome fills the phone screen in green, amber or red with its own icon, the event name, the time recorded and a next step (expired, not eligible, complete your profile, closed, duplicate, late, …). Scanning is camera-only: choosing a photo from the gallery was removed so a saved screenshot can't be scanned.
-11. **RFID kiosk + AI uniform check.** A laptop, webcam and ESP32 + RC522 reader: a student taps their ID, attendance is recorded as `rfid`, and a YOLOv8 model labels the uniform (in uniform / not in uniform / retry). Each event has a check-in method (QR / Kiosk / both). Full details: [RFID_KIOSK.md](RFID_KIOSK.md).
+11. **RFID kiosk + AI uniform check.** A laptop, webcam and ESP32 + RC522 reader: a student taps their ID, attendance is recorded as `rfid`, and, after a 3-second countdown, a YOLOv8 model labels the uniform (in uniform / not in uniform / retry). Each event has a check-in method (QR / Kiosk / both), and several events can have the kiosk on at once; the kiosk dashboard has a dropdown to pick which one taps count for. Full details: [RFID_KIOSK.md](RFID_KIOSK.md).
 12. **Redesigned app UI.** Floating tab bar with labels, coloured uniform pills, segmented filters, a Home that fits on one screen and Insights split into Overview / Programs / Events.
 
 ### Honest limitations
@@ -68,4 +68,4 @@ Three roles:
 - Demo analytics use clearly marked seed data (`@seed.tapin.local` accounts, `SEED-` events) that can be removed with one script.
 - Smart checks are fixed rules, not machine learning. They need a few events of data and skip programs with fewer than 5 expected check-ins.
 - A borrowed ID card can be tapped by someone else (the camera checks the uniform, not the face), and the uniform model can misjudge in poor light, which is why unclear cases return "retry".
-- One kiosk counts for one event at a time.
+- One kiosk counts card taps for one event at a time (picked in the dashboard dropdown among the events that have the kiosk on).
