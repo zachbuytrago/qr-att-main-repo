@@ -25,6 +25,9 @@
 -- 1. COLUMNS
 -- ------------------------------------------------------------
 alter table public.events     add column if not exists checkin_mode text not null default 'both';
+-- Teachers switch the kiosk on per event (several events can be on at once).
+-- The kiosk dashboard picks which ONE of them card taps count for (gate_settings.kiosk_event_id).
+alter table public.events     add column if not exists kiosk_on boolean not null default false;
 alter table public.attendance add column if not exists method text not null default 'qr';
 
 alter table public.events drop constraint if exists events_checkin_mode_check;
@@ -85,6 +88,10 @@ create table if not exists public.gate_settings (
   constraint gate_settings_single_row check (id)
 );
 insert into public.gate_settings (id) values (true) on conflict (id) do nothing;
+
+-- Event that was the single kiosk event before multi-event support counts as "kiosk on".
+update public.events set kiosk_on = true
+ where id = (select kiosk_event_id from public.gate_settings where id) and not kiosk_on;
 
 alter table public.student_cards  enable row level security;
 alter table public.uniform_checks enable row level security;
@@ -203,38 +210,28 @@ $$;
 -- 5. FUNCTIONS FOR THE APP (signed-in teachers / admins)
 -- ------------------------------------------------------------
 
--- Point the kiosk at an event ("card taps count here"), or pass null to clear.
--- Owner teacher or admin. A teacher cannot take over the kiosk while
--- another teacher's kiosk event is still running (an admin can).
+-- Switch the kiosk ON for an event (several events can be on at the same time).
+-- Owner teacher or admin. If no event is selected on the kiosk dashboard yet (or the
+-- selected one has ended), this event becomes the selected one; otherwise the choice
+-- made on the dashboard is kept. Pass null to clear the dashboard selection.
 create or replace function public.set_kiosk_event(p_event_id uuid)
 returns jsonb
 language plpgsql security definer set search_path = public
 as $$
 declare
-  v_cur   public.events%rowtype;
-  v_event public.events%rowtype;
+  v_sel      public.events%rowtype;
+  v_event    public.events%rowtype;
+  v_selected boolean := false;
 begin
   if not public.is_staff() then
     return jsonb_build_object('ok', false, 'code', 'forbidden', 'message', 'Teachers and admins only.');
-  end if;
-
-  select e.* into v_cur from public.events e
-   where e.id = (select kiosk_event_id from public.gate_settings where id);
-
-  if v_cur.id is not null
-     and v_cur.id is distinct from p_event_id
-     and v_cur.created_by is distinct from auth.uid()
-     and not public.is_admin()
-     and public.event_is_ongoing(v_cur) then
-    return jsonb_build_object('ok', false, 'code', 'kiosk_busy', 'title', v_cur.title,
-                              'message', 'The kiosk is in use for "' || v_cur.title || '" until it ends.');
   end if;
 
   if p_event_id is null then
     update public.gate_settings
        set kiosk_event_id = null, kiosk_set_by = auth.uid(), updated_at = now()
      where id;
-    return jsonb_build_object('ok', true, 'code', 'cleared', 'message', 'The kiosk has no event now.');
+    return jsonb_build_object('ok', true, 'code', 'cleared', 'message', 'No event is selected on the kiosk now.');
   end if;
 
   select * into v_event from public.events where id = p_event_id;
@@ -251,11 +248,90 @@ begin
                               'message', 'This event is closed or has ended.');
   end if;
 
-  update public.gate_settings
-     set kiosk_event_id = v_event.id, kiosk_set_by = auth.uid(), updated_at = now()
-   where id;
+  update public.events set kiosk_on = true where id = v_event.id;
+
+  select e.* into v_sel from public.events e
+   where e.id = (select kiosk_event_id from public.gate_settings where id);
+  if v_sel.id is null
+     or not (v_sel.kiosk_on and v_sel.status = 'open' and public.event_is_ongoing(v_sel)) then
+    update public.gate_settings
+       set kiosk_event_id = v_event.id, kiosk_set_by = auth.uid(), updated_at = now()
+     where id;
+    v_selected := true;
+  elsif v_sel.id = v_event.id then
+    v_selected := true;
+  end if;
+
   return jsonb_build_object('ok', true, 'code', 'ok', 'event_id', v_event.id, 'title', v_event.title,
-                            'message', 'Card taps at the kiosk now count for "' || v_event.title || '".');
+                            'selected', v_selected,
+                            'message', case when v_selected
+                                 then 'Card taps at the kiosk now count for "' || v_event.title || '".'
+                                 else '"' || v_event.title || '" is on. Pick it on the kiosk screen to count card taps for it.' end);
+end;
+$$;
+
+-- Switch the kiosk OFF for an event. Owner teacher or admin. If it was the selected
+-- event, the selection moves to another ongoing kiosk-on event (or is cleared).
+create or replace function public.unset_kiosk_event(p_event_id uuid)
+returns jsonb
+language plpgsql security definer set search_path = public
+as $$
+declare
+  v_event public.events%rowtype;
+  v_next  uuid;
+begin
+  if not public.is_staff() then
+    return jsonb_build_object('ok', false, 'code', 'forbidden', 'message', 'Teachers and admins only.');
+  end if;
+
+  select * into v_event from public.events where id = p_event_id;
+  if v_event.id is null
+     or not ((v_event.created_by = auth.uid() and public.is_staff()) or public.is_admin()) then
+    return jsonb_build_object('ok', false, 'code', 'forbidden', 'message', 'You cannot change this event.');
+  end if;
+
+  update public.events set kiosk_on = false where id = v_event.id;
+
+  if (select kiosk_event_id from public.gate_settings where id) = v_event.id then
+    select e.id into v_next
+      from public.events e
+     where e.kiosk_on and e.id <> v_event.id and e.checkin_mode <> 'qr'
+       and e.status = 'open' and public.event_is_ongoing(e)
+     order by e.start_time desc nulls last
+     limit 1;
+    update public.gate_settings
+       set kiosk_event_id = v_next, kiosk_set_by = auth.uid(), updated_at = now()
+     where id;
+  end if;
+
+  return jsonb_build_object('ok', true, 'code', 'off', 'event_id', v_event.id, 'title', v_event.title,
+                            'message', 'The kiosk is off for "' || v_event.title || '".');
+end;
+$$;
+
+-- Kiosk dashboard dropdown: choose which kiosk-on event card taps count for
+-- (service role only; the kiosk laptop calls it). Pass null to clear.
+create or replace function public.gate_select_event(p_event_id uuid)
+returns jsonb
+language plpgsql security definer set search_path = public
+as $$
+declare
+  v_event public.events%rowtype;
+begin
+  if p_event_id is null then
+    update public.gate_settings set kiosk_event_id = null, updated_at = now() where id;
+    return jsonb_build_object('ok', true, 'code', 'cleared');
+  end if;
+
+  select * into v_event from public.events where id = p_event_id;
+  if v_event.id is null or not v_event.kiosk_on or v_event.checkin_mode = 'qr'
+     or v_event.status <> 'open' or not public.event_is_ongoing(v_event) then
+    return jsonb_build_object('ok', false, 'code', 'not_available',
+                              'message', 'That event does not have the kiosk on right now.');
+  end if;
+
+  update public.gate_settings set kiosk_event_id = v_event.id, updated_at = now() where id;
+  return jsonb_build_object('ok', true, 'code', 'ok', 'event_id', v_event.id, 'title', v_event.title);
 end;
 $$;
 
@@ -776,11 +852,13 @@ grant select         on public.gate_settings  to authenticated;
 grant all on public.student_cards, public.uniform_checks, public.gate_settings to service_role;
 
 revoke all on function public.set_kiosk_event(uuid)                 from public, anon;
+revoke all on function public.unset_kiosk_event(uuid)               from public, anon;
 revoke all on function public.start_card_enrollment(uuid)           from public, anon;
 revoke all on function public.cancel_card_enrollment()              from public, anon;
 revoke all on function public.remove_card(uuid)                     from public, anon;
 revoke all on function public.set_uniform_manual(uuid, uuid, text)  from public, anon;
 grant execute on function public.set_kiosk_event(uuid)                to authenticated;
+grant execute on function public.unset_kiosk_event(uuid)              to authenticated;
 grant execute on function public.start_card_enrollment(uuid)          to authenticated;
 grant execute on function public.cancel_card_enrollment()             to authenticated;
 grant execute on function public.remove_card(uuid)                    to authenticated;
@@ -790,9 +868,11 @@ grant execute on function public.set_uniform_manual(uuid, uuid, text) to authent
 revoke all on function public.gate_identify(text)                           from public, anon, authenticated;
 revoke all on function public.record_gate_tap(text, text, real, real, text) from public, anon, authenticated;
 revoke all on function public.gate_resolve_event(uuid)                      from public, anon, authenticated;
+revoke all on function public.gate_select_event(uuid)                       from public, anon, authenticated;
 grant execute on function public.gate_identify(text)                           to service_role;
 grant execute on function public.record_gate_tap(text, text, real, real, text) to service_role;
 grant execute on function public.gate_resolve_event(uuid)                      to service_role;
+grant execute on function public.gate_select_event(uuid)                       to service_role;
 
 -- ------------------------------------------------------------
 -- 9. REALTIME (the app updates live when the kiosk records something)
