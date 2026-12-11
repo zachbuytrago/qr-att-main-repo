@@ -87,7 +87,7 @@ export default function LoginScreen() {
             showsVerticalScrollIndicator={false}
           >
             <View style={styles.headerContainer}>
-              <Header title="Smart QR Campus Attendance" />
+              <Header title="Smart QR & RFID Campus Attendance System" />
             </View>
 
             <FadeIn>

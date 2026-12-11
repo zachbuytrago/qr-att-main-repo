@@ -1,4 +1,4 @@
-# Smart QR Campus Attendance — Hackathon Documentation
+# ITEX TapIn: Smart QR & RFID Campus Attendance System — Hackathon Documentation
 
 SmartScan 2026 · CCS · Team ITEX
 

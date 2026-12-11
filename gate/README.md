@@ -59,7 +59,7 @@ both LEDs + long beep = Wi-Fi/server/key problem.
 
 - The dashboard, video and logs are reachable **only from this laptop** unless `GATE_ALLOW_LAN_DASHBOARD=1`.
 - Taps need the `X-Gate-Key` header; without a configured `GATE_KEY` the kiosk refuses taps.
-- Only first name + last initial ("Maria S.") appears on screen and in logs. Card IDs are never logged in full.
+- The kiosk dashboard and its local log show the student's full name (the screen is only on this laptop). The phone projector feed still shows first name + last initial only. Card IDs are never logged in full.
 - Snapshots stay on this laptop and are deleted after `SNAPSHOT_DAYS` (default 7). Nothing from the camera is uploaded.
 - The dashboard "Check uniform" test button saves nothing to the database.
 
