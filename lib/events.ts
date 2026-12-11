@@ -40,6 +40,8 @@ export type CloudEvent = {
   status: EventStatus;
   created_by: string | null;
   created_at: string;
+  /** Teacher switched the kiosk on for this event (several events can be on at once). */
+  kiosk_on?: boolean;
 };
 
 function toUtcISO(value?: string): string | null {
@@ -143,7 +145,7 @@ export async function getAllEventsForAdmin(): Promise<CloudEvent[]> {
 /* Kiosk (RFID gate): which event do card taps count for?               */
 /* ------------------------------------------------------------------ */
 
-/** The event the kiosk is currently set to, or null. Staff can read this. */
+/** The event picked on the kiosk dashboard (card taps count for it), or null. Staff can read this. */
 export async function getKioskEventId(): Promise<string | null> {
   const { data, error } = await supabase
     .from('gate_settings')
@@ -155,9 +157,23 @@ export async function getKioskEventId(): Promise<string | null> {
 
 export type KioskSetResult = { ok: boolean; code: string; message: string };
 
-/** Point the kiosk at an event (or pass null to clear it). The database checks the rules. */
+/** Switch the kiosk ON for an event (other events stay on). The database checks the rules. */
 export async function setKioskEvent(eventId: string | null): Promise<KioskSetResult> {
   const { data, error } = await supabase.rpc('set_kiosk_event', { p_event_id: eventId });
+  if (error || !data) {
+    return { ok: false, code: 'network', message: 'Could not reach the server. Try again.' };
+  }
+  const res = data as { ok: boolean; code?: string; message?: string };
+  return {
+    ok: !!res.ok,
+    code: res.code ?? (res.ok ? 'ok' : 'error'),
+    message: res.message ?? (res.ok ? 'Done.' : 'Something went wrong.'),
+  };
+}
+
+/** Switch the kiosk OFF for one event. Other events that are on stay on. */
+export async function unsetKioskEvent(eventId: string): Promise<KioskSetResult> {
+  const { data, error } = await supabase.rpc('unset_kiosk_event', { p_event_id: eventId });
   if (error || !data) {
     return { ok: false, code: 'network', message: 'Could not reach the server. Try again.' };
   }

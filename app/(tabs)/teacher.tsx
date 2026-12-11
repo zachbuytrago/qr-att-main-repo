@@ -37,6 +37,7 @@ import {
   rotateEventSecret,
   setEventStatus,
   setKioskEvent,
+  unsetKioskEvent,
   updateEvent,
   type CheckinMode,
   type CloudEvent,
@@ -115,7 +116,7 @@ export default function TeacherScreen() {
   const [targetPrograms, setTargetPrograms] = useState<string[]>([]);
   // How students may check in: QR on their phone, the RFID kiosk, or both.
   const [checkinMode, setCheckinMode] = useState<CheckinMode>('both');
-  // The event the RFID kiosk currently counts card taps for (null = none).
+  // The event picked on the kiosk dashboard (card taps count for it). Several events can have the kiosk on.
   const [kioskEventId, setKioskEventId] = useState<string | null>(null);
   const [kioskBusyId, setKioskBusyId] = useState<string | null>(null);
   const [startDate, setStartDate] = useState(() => new Date());
@@ -443,17 +444,17 @@ export default function TeacherScreen() {
     );
   };
 
-  /** Point the RFID kiosk at this event, or release it if it already is. */
+  /** Switch the RFID kiosk on for this event, or off if it already is. Other events keep their own setting. */
   const handleToggleKiosk = async (event: CloudEvent) => {
-    const release = kioskEventId === event.id;
+    const release = !!event.kiosk_on;
     setKioskBusyId(event.id);
-    const res = await setKioskEvent(release ? null : event.id);
+    const res = release ? await unsetKioskEvent(event.id) : await setKioskEvent(event.id);
     setKioskBusyId(null);
     if (!res.ok) {
-      Alert.alert(res.code === 'kiosk_busy' ? 'Kiosk in use' : 'Kiosk', res.message);
+      Alert.alert('Kiosk', res.message);
       return;
     }
-    setKioskEventId(release ? null : event.id);
+    refreshEvents();
   };
 
   const creatorName = (id: string | null) => (id ? creatorNames[id] ?? 'Unknown user' : 'Unknown user');
@@ -461,7 +462,7 @@ export default function TeacherScreen() {
   /** Event card actions as a 2-column grid of equal-width buttons (odd one out spans the row). */
   const renderActions = (event: CloudEvent, from: 'list' | 'all') => {
     const kioskAllowed = (event.checkin_mode ?? 'both') !== 'qr' && event.status === 'open';
-    const kioskOn = kioskEventId === event.id;
+    const kioskOn = !!event.kiosk_on && kioskAllowed;
     const buttons: ReactNode[] = [
       <Button
         key="qr"
@@ -521,9 +522,11 @@ export default function TeacherScreen() {
                 <Text style={styles.eventMeta}>
                   Check-in: {CHECKIN_MODE_LABEL[event.checkin_mode ?? 'both']}
                 </Text>
-                {kioskEventId === event.id && (
+                {!!event.kiosk_on && (event.checkin_mode ?? 'both') !== 'qr' && event.status === 'open' && (
                   <Text style={[styles.eventMeta, { color: COLORS.primary, fontWeight: '700' }]}>
-                    Kiosk is on this event
+                    {kioskEventId === event.id
+                      ? 'Kiosk is on · card taps count for this event'
+                      : 'Kiosk is on · pick it on the kiosk screen'}
                   </Text>
                 )}
                 {from === 'all' && (
