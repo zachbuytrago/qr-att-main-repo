@@ -14,8 +14,8 @@ A teacher can mark any checked-in student's uniform by hand, and a later card ta
 ```
 ESP32 + RC522 --Wi-Fi: card id + X-Gate-Key--> gate/backend (FastAPI + webcam + YOLOv8)
                                                     |  1. gate_identify(card)      who is it? (or registering a card)
-                                                    |  2. 10 webcam frames         polo >= 70% -> compliant,
-                                                    |                              civilian >= 50% -> non-compliant, else retry
+                                                    |  2. 3-second countdown,      polo >= 70% -> compliant,
+                                                    |     then 10 webcam frames    civilian >= 50% -> non-compliant, else retry
                                                     |  3. record_gate_tap(...)     attendance + uniform result
                                                     v
                                    Supabase (service_role key lives only on the laptop)
@@ -29,7 +29,7 @@ red short-short-long = unregistered card, 1 long green = card registered, 2 red 
 ## Rules (all enforced in the database, `supabase/gate/gate-schema.sql`)
 
 - **Check-in method per event:** QR only / Kiosk only / QR + Kiosk (default). Kiosk-only events refuse QR scans ("Check in at the kiosk").
-- **Kiosk event:** a teacher taps *Use kiosk* on an event. Card taps count for it. If none is set and exactly one eligible event is ongoing, that one is used. A teacher cannot take the kiosk from another teacher's ongoing event.
+- **Kiosk event:** a teacher taps *Use kiosk* on an event; several events can have the kiosk on at the same time. The dropdown next to "Card taps count for" on the kiosk dashboard picks which one card taps count for (with only one kiosk-on event it is picked automatically). If none is picked and exactly one eligible event is ongoing, that one is used.
 - **Card registration:** an admin taps *Register card* on a student, then taps the card within 30 seconds. One card per student, one student per card. Cards can be replaced or removed.
 - **Late/present** follows the event's grace period, same as QR.
 - **Retry** (nothing clear on camera) still records attendance but saves no uniform result.
@@ -39,6 +39,7 @@ red short-short-long = unregistered card, 1 long green = card registered, 2 red 
 
 | Control | Detail |
 |---|---|
+| Anti-proxy delay | After a card tap the camera waits 3 seconds (`TAP_DELAY_S`, shown as a countdown on the dashboard) and only then takes its 10 frames. The student has to stand in front of the camera for that time, so a friend cannot show a picture of a uniform at the moment of the tap. |
 | Camera images stay local | Snapshots are saved only on the kiosk laptop and deleted after 7 days (`SNAPSHOT_DAYS`). Only the result (compliant / non-compliant, confidence, seconds) goes to the database. |
 | Dashboard is private | Live video, logs and the dashboard answer only to the kiosk laptop itself unless `GATE_ALLOW_LAN_DASHBOARD=1`. |
 | Taps need a shared secret | The ESP32 sends `X-Gate-Key`; without it (or with a wrong one) the kiosk answers 401. If no key is configured it refuses all taps (503). |
@@ -57,7 +58,7 @@ If `schema.sql` is ever re-run, run `gate-schema.sql` again right after (it repl
 
 ## Demo script (about 2 minutes)
 
-1. Teacher app: open the live event, tap **Use kiosk**. Kiosk dashboard shows "Card taps count for: <event>".
+1. Teacher app: open the live event, tap **Use kiosk**. Kiosk dashboard shows "Card taps count for: <event>" (a dropdown when several events have the kiosk on).
 2. Student A scans the rotating QR on their phone: checked in, uniform **Not checked**.
 3. Student B taps their ID in front of the camera in a polo: green chirps, projector shows "In uniform · Attendance recorded".
 4. Student C taps in a civilian shirt: red buzzes, "Not in uniform", still counted present.
@@ -66,7 +67,7 @@ If `schema.sql` is ever re-run, run `gate-schema.sql` again right after (it repl
 
 ## Tests
 
-- Database: `supabase/tests/gate-checks.sql` (47 checks; ends with `RESULT: 47/47 checks passed`).
+- Database: `supabase/tests/gate-checks.sql` (58 checks; ends with `RESULT: 58/58 checks passed`).
 - Kiosk backend: tested during development against the real database functions with a stand-in camera and model (access rules, wrong key, unknown card, card registration, compliant / non-compliant / retry, repeat tap, busy, database down, snapshot cleanup). Those test scripts are not stored in this repo; on the real hardware use the checklist below.
 - Hardware and app: checklist P25 to P34 in [TESTING.md](TESTING.md).
 

@@ -21,7 +21,7 @@ More detail for the judges lives in [`docs/hackathon/`](docs/hackathon/README.md
 | Role | What they can do |
 |---|---|
 | **Student** | Sign up with program (BSIT, BSHM, BSEntrep, BPED, BEED, BSED + major), see events for their program, scan the live QR, get a full-screen result (present / late / error), view history, rate and missed events |
-| **Teacher** (after admin approval) | Create, edit, close and reopen events for chosen programs, choose the check-in method (QR / Kiosk / both), show the rotating QR, open **projector mode** with live Present / Late / Absent counts, see who is still missing, turn on the kiosk for an event (**Use kiosk**), mark uniform by hand |
+| **Teacher** (after admin approval) | Create, edit, close and reopen events for chosen programs, choose the check-in method (QR / Kiosk / both), show the rotating QR, open **projector mode** with live Present / Late / Absent counts, see who is still missing, turn on the kiosk for one or more events (**Use kiosk**), mark uniform by hand |
 | **Admin** | Approve teachers, manage users, events and attendance records, register or replace a student's ID card, see campus-wide analytics (attendance, late and uniform rates) and **smart checks** |
 
 Highlights:
@@ -37,7 +37,8 @@ Highlights:
 - **Projector mode.** Fullscreen QR with a countdown ring, giant live counts and
   a "just checked in" feed that shows only first name and last initial.
 - **RFID kiosk + AI uniform check.** A student taps their ID card at a laptop with a
-  webcam and an ESP32 reader. A YOLOv8 model checks 10 frames (polo vs civilian shirt);
+  webcam and an ESP32 reader. After a 3-second wait in front of the camera (so a photo of a uniform
+  cannot be held up in advance), a YOLOv8 model checks 10 frames (polo vs civilian shirt);
   attendance is recorded as `rfid` and the uniform result is saved. Out of uniform is a
   flag, never a reason to mark someone absent. QR check-ins show uniform as "Not checked".
   See [`docs/hackathon/RFID_KIOSK.md`](docs/hackathon/RFID_KIOSK.md) and [`gate/README.md`](gate/README.md).
@@ -98,7 +99,7 @@ supabase/
   schema.sql             Tables, constraints, triggers, RLS, functions (safe to re-run)
   gate/                  gate-schema.sql (kiosk tables and functions), rollback.sql
   seed/                  Demo data and a script to remove it
-  tests/                 hackathon-v2-checks.sql (24 checks), gate-checks.sql (47 checks)
+  tests/                 hackathon-v2-checks.sql (24 checks), gate-checks.sql (58 checks)
 gate/                    RFID + uniform kiosk: backend/ (FastAPI), frontend/ (dashboard),
                          firmware/ (ESP32), scripts/, models/ (best.pt, not in git)
 docs/hackathon/          Architecture, database, event flow, security, testing
@@ -119,13 +120,13 @@ Defined in [`supabase/schema.sql`](supabase/schema.sql), which is safe to re-run
 | `event_secrets` | The QR secret per event (not readable by app users) |
 | `student_cards` | One RFID card per student (card ids are not readable by teachers) |
 | `uniform_checks` | Uniform results from the kiosk or a teacher; the latest per student per event counts |
-| `gate_settings` | The single kiosk's settings: current kiosk event and card enrollment |
+| `gate_settings` | The single kiosk's settings: the event picked on the kiosk dashboard and card enrollment (events have a `kiosk_on` flag; several can be on) |
 
 Key functions and triggers: `handle_new_user` (sign-up creates a student or a
 pending teacher, never an admin), `protect_profile_role` (only admins change
 role/approval; program is locked once set), `get_event_qr`, `record_attendance`,
 `rotate_event_secret`, `get_event_stats`, `get_admin_analytics`, and, for the kiosk,
-`gate_identify`, `record_gate_tap`, `set_kiosk_event`, `start_card_enrollment`,
+`gate_identify`, `record_gate_tap`, `set_kiosk_event`, `unset_kiosk_event`, `gate_select_event`, `start_card_enrollment`,
 `remove_card` and `set_uniform_manual`,
 `set_attendance_status`, and the `is_admin` / `is_staff` helpers used by the
 policies. See [`docs/hackathon/DATABASE.md`](docs/hackathon/DATABASE.md).
