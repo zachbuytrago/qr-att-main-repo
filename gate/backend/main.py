@@ -6,7 +6,10 @@ Run from the gate/ folder:
 How a card tap works
     ESP32 (RC522 reader) --POST /trigger?wait=true {"uid": ...} + X-Gate-Key-->
       1. gate_identify(uid)    TapIn database: who owns this card, which event?
-      2. camera takes 10 frames, the YOLO model votes: compliant / noncompliant / retry
+      0. (the event card taps count for is the one picked in the dashboard dropdown, among the
+         events a teacher switched the kiosk on for)
+      2. the student gets TAP_DELAY_S (3 s) to face the camera, then the camera takes 10 frames
+         and the YOLO model votes: compliant / noncompliant / retry
       3. record_gate_tap(...)  TapIn database: attendance + uniform result
       4. the ESP32 gets the result back and shows it on its LEDs / buzzer
 
@@ -26,8 +29,10 @@ Endpoints (dashboard, this laptop only)
     WS   /ws            live messages: state, result, unregistered, card_registered, card_in_use
 """
 import asyncio
+import datetime
 import hmac
 import json
+import math
 import os
 import pathlib
 import threading
@@ -54,7 +59,9 @@ CONF = 0.25          # minimum confidence for any detection
 POLO_CONF = 0.60     # a polo must be at least this confident to count
 FRAMES = 10          # frames examined per check
 COOLDOWN_S = 3       # pause after a result so one student is not logged twice
-WAIT_TIMEOUT_S = 12  # how long a tap waits for its result (ESP32 timeout is longer)
+TAP_DELAY_S = float(os.getenv("TAP_DELAY_S", "3"))   # card taps: wait this long before the 10-frame check
+                                                    # (so a photo of the uniform cannot be taken for them in advance)
+WAIT_TIMEOUT_S = 14  # how long a tap waits for its result: TAP_DELAY_S + the check (ESP32 timeout is 15 s)
 ESP32_URL = os.getenv("ESP32_URL", "")                     # optional: push the result to the ESP32
 SUPABASE_URL = os.getenv("SUPABASE_URL", "")
 SUPABASE_KEY = os.getenv("SUPABASE_KEY", "")               # the SECRET key; stays on this laptop
@@ -134,24 +141,48 @@ def rpc(name, params):
     return data if isinstance(data, dict) else {}
 
 
-_kiosk_cache = {"at": 0.0, "value": {"event": None}}
+_kiosk_cache = {"at": 0.0, "value": {"event": None, "event_id": None, "options": []}}
+
+
+def parse_ts(value):
+    if not value:
+        return None
+    try:
+        return datetime.datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return None
 
 
 def kiosk_info():
-    """Title of the event card taps count for (cached for a few seconds)."""
+    """Which event card taps count for, plus every event that has the kiosk on (cached for a few seconds).
+    Teachers switch the kiosk on per event in the app; the dropdown on this dashboard picks one of them."""
     if not supabase:
-        return {"event": None, "configured": False}
+        return {"event": None, "event_id": None, "options": [], "configured": False}
     if time.time() - _kiosk_cache["at"] < 5:
         return _kiosk_cache["value"]
-    value = {"event": None, "configured": True}
+    value = {"event": None, "event_id": None, "options": [], "configured": True}
     try:
         rows = supabase.table("gate_settings").select("kiosk_event_id").limit(1).execute().data
-        event_id = rows[0]["kiosk_event_id"] if rows else None
-        if event_id:
-            ev = (supabase.table("events").select("title,checkin_mode,end_time,status")
-                  .eq("id", event_id).limit(1).execute().data)
-            if ev:
-                value = {"event": ev[0]["title"], "configured": True}
+        selected = rows[0]["kiosk_event_id"] if rows else None
+        evs = (supabase.table("events").select("id,title,start_time,end_time")
+               .eq("kiosk_on", True).eq("status", "open").neq("checkin_mode", "qr")
+               .execute().data) or []
+        now = datetime.datetime.now(datetime.timezone.utc)
+        live = []
+        for e in evs:
+            start, end = parse_ts(e.get("start_time")), parse_ts(e.get("end_time"))
+            if (start is None or start <= now) and (end is None or now <= end):
+                live.append(e)
+        live.sort(key=lambda e: (e.get("title") or "").lower())
+        value["options"] = [{"id": e["id"], "title": e["title"]} for e in live]
+        chosen = next((e for e in live if e["id"] == selected), None)
+        if chosen is None and len(live) == 1:
+            # exactly one kiosk-on event and nothing picked yet: pick it so nobody has to
+            res = rpc("gate_select_event", {"p_event_id": live[0]["id"]})
+            if res.get("ok"):
+                chosen = live[0]
+        if chosen:
+            value["event"], value["event_id"] = chosen["title"], chosen["id"]
     except Exception as e:
         print("kiosk lookup failed:", e)
         value["error"] = True
@@ -191,7 +222,8 @@ class State:
     def __init__(self):
         self.lock = threading.Lock()
         self.jpeg = None            # latest annotated frame (bytes)
-        self.mode = "idle"          # idle | collecting | cooldown
+        self.mode = "idle"          # idle | countdown | collecting | cooldown
+        self.go_at = 0.0            # when the countdown ends and the 10 frames start
         self.votes = []
         self.t_start = 0.0
         self.cooldown_until = 0.0
@@ -320,6 +352,18 @@ def camera_loop():
         view = r.plot()
 
         with S.lock:
+            if S.mode == "countdown":
+                left = S.go_at - time.time()
+                if left <= 0:
+                    S.votes = []
+                    S.t_start = time.time()
+                    set_mode("collecting")
+                else:
+                    h, w = view.shape[:2]
+                    cv2.putText(view, "Face the camera", (20, 40),
+                                cv2.FONT_HERSHEY_SIMPLEX, 1.0, (255, 255, 255), 2)
+                    cv2.putText(view, str(math.ceil(left)), (w // 2 - 40, h // 2 + 50),
+                                cv2.FONT_HERSHEY_SIMPLEX, 4.0, (255, 255, 255), 8)
             if S.mode == "collecting":
                 S.votes.append(top(r))
                 cv2.putText(view, f"checking {len(S.votes)}/{FRAMES}", (20, 30),
@@ -430,10 +474,15 @@ def trigger(request: Request, body: Optional[TriggerIn] = None, wait: bool = Fal
         S.check = {"done": threading.Event(), "entry": None}
         check = S.check
         S.t_start = time.time()
-        set_mode("collecting")
+        if uid and TAP_DELAY_S > 0:
+            # Card tap: the student must wait a few seconds in front of the camera first.
+            S.go_at = time.time() + TAP_DELAY_S
+            set_mode("countdown")
+        else:
+            set_mode("collecting")   # dashboard test button: no delay
 
     if not wait:
-        return {"ok": True, "state": "collecting"}
+        return {"ok": True, "state": S.mode}
     if not check["done"].wait(timeout=WAIT_TIMEOUT_S):
         return reply("timeout", 504)
     e = check["entry"]
@@ -452,6 +501,27 @@ def status(request: Request):
 @app.get("/api/kiosk")
 def kiosk(request: Request):
     require_local(request)
+    return kiosk_info()
+
+
+class KioskSelectIn(BaseModel):
+    event_id: Optional[str] = None   # a kiosk-on event; null clears the choice
+
+
+@app.post("/api/kiosk/select")
+def kiosk_select(request: Request, body: KioskSelectIn):
+    """Dashboard dropdown: choose which kiosk-on event card taps count for (this laptop only)."""
+    require_local(request)
+    if not supabase:
+        raise HTTPException(status_code=503, detail="Database not configured.")
+    try:
+        res = rpc("gate_select_event", {"p_event_id": body.event_id})
+    except Exception as e:
+        print("gate_select_event failed:", e)
+        raise HTTPException(status_code=503, detail="Database unreachable.")
+    _kiosk_cache["at"] = 0.0   # show the change right away
+    if not res.get("ok"):
+        raise HTTPException(status_code=409, detail=res.get("message") or "That event is not available.")
     return kiosk_info()
 
 
